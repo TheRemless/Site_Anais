@@ -152,3 +152,30 @@ test("totaux : le montant vient de la colonne des montants, jamais d'un nombre d
   // « Total Withdrawal » sans « items » n'est pas une ligne de total : elle est signalée illisible plutôt que mal lue.
   assert.equal(r.totaux.retraits, null);
 });
+
+test("Migration 360 : ce qui est annoncé avant de remplacer (même empreinte, sinon date, montant et solde, sinon sans le solde)", async () => {
+  const { repriseAttendue, empreinteMouvement } = await import("../src/gestion/js/banque-releve.mjs");
+  const neuf = (date, montant, solde, description, heure = "10:00") => ({ date, heure, code: "X", montant, solde, description });
+  const vieux = (id, m, extra = {}) => ({ id, empreinte: empreinteMouvement(m), date: m.date, heure: m.heure, code: m.code, description: m.description, montant: m.montant / 100, solde: m.solde / 100, ...extra });
+  const a = neuf("2026-12-02", -3000, 7000, "virement");
+  const b = neuf("2026-12-03", 50000, 57000, "depot");
+  const c = neuf("2026-12-04", -100, 56900, "disparue");
+  const nouvelles = [a, { ...b, description: "DEPOT LU DU PDF", heure: "" }, neuf("2026-12-09", -500, 56400, "autre")];
+  const anciennes = [vieux("a", a), vieux("b", b), vieux("c", c)];
+  assert.deepEqual(repriseAttendue(anciennes, new Set(["a", "b", "c"]), nouvelles), { gardes: 2, perdus: 1 });
+  assert.deepEqual(repriseAttendue(anciennes, new Set(), nouvelles), { gardes: 0, perdus: 0 });
+  // Une opération ajoutée plus haut décale les soldes : la ligne se retrouve par la date, l'heure, le code, le montant et la description.
+  assert.deepEqual(repriseAttendue([vieux("b", b)], new Set(["b"]), [neuf("2026-12-02", 700, 1, "ajoutee"), { ...b, solde: 57700 }]), { gardes: 1, perdus: 0 });
+  // Deux opérations pareilles (même date, montant et solde) sans empreinte commune : on ne devine pas.
+  const jumelles = [neuf("2026-12-03", 50000, 57000, "x", "09:00"), neuf("2026-12-03", 50000, 57000, "y", "11:00")];
+  assert.deepEqual(repriseAttendue([vieux("b", b)], new Set(["b"]), jumelles), { gardes: 0, perdus: 1 });
+});
+
+test("Comptes connus : reconnus par le numéro et la banque, sinon par le nom", async () => {
+  const { contrepartieConnue, nomConnu } = await import("../src/gestion/js/banque-connus.mjs");
+  const connues = [{ banque: "014", compte: "9990001111", nom: "ESSAI", clients: { prenom: "Cliente", nom: "Essai" } }, { banque: "", compte: "", nom_cle: "SOCIÉTÉ ESSAI", partenaires: { nom: "Partenaire Essai" } }];
+  assert.equal(nomConnu(contrepartieConnue({ contrepartie: { banque: "014", compte: "999-000-1111" } }, connues)), "Cliente Essai");
+  assert.equal(contrepartieConnue({ contrepartie: { banque: "006", compte: "9990001111" } }, connues), null);
+  assert.equal(nomConnu(contrepartieConnue({ contrepartie: { nom: "Societe  Essai" } }, connues)), "Partenaire Essai");
+  assert.equal(contrepartieConnue({ contrepartie: {} }, connues), null);
+});

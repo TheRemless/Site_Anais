@@ -18,7 +18,7 @@ import { lireContexteEntite, jourLocal } from "../_socle/contexte.js";
 import { debutMois } from "../assistant/budget.js";
 import { depasseLimiteDuJour, libererQuota, refusQuota, reserverQuota } from "../_socle/quota.js";
 import { ErreurXls, lireXls } from "./xls.js";
-import { ErreurReleve, bloquants, controlerReleve, empreinteMouvement, lireReleve, moisPrecedent, resumeReleve, masquerCompte } from "./releve.js";
+import { ErreurReleve, bloquants, controlerReleve, empreinteMouvement, lireReleve, moisPrecedent, repriseAttendue, resumeReleve, masquerCompte } from "./releve.js";
 import { MODELE, MAX_MOUVEMENTS_IA, cleRefus, dejaRapproche, resteDesMouvements, couplesValides, serviceActif, ligneJournal, lireReponse, parametresAppel, preparerCandidats, promptRapprochement, reglesDuCode, validerRapprochement } from "./rapprocher.js";
 import { choisirSouvenirs } from "../agent/memoire.js";
 import { grilleDepuisPdf, parametresPdf } from "./pdf.js";
@@ -234,10 +234,22 @@ Deno.serve(async (req) => {
       toutLire(() => admin.from("banque_mouvements").select("id, empreinte, banque_imports!inner(statut, periode)").eq("organisation_id", compte.organisation_id).eq("compte_id", compte.id).eq("banque_imports.statut", "garde").neq("banque_imports.periode", releve.periode).in("date", [...new Set(releve.mouvements.map((m: any) => m.date))]).order("id")),
     ]);
     if (meme.error || avant.error || connus.error) return { erreur: "base", statut: 500 };
+    // Le même mois déjà importé : combien de lignes traitées seront gardées par le remplacement, combien ne sont pas dans ce fichier.
+    let dejaImporte: any = meme.data;
+    const ancienId: string | undefined = (meme.data as any)?.id;
+    if (ancienId) {
+      const [anciennes, validees] = await Promise.all([
+        toutLire(() => admin.from("banque_mouvements").select("id, empreinte, date, heure, code, description, montant, solde, statut, note").eq("organisation_id", compte.organisation_id).eq("import_id", ancienId).order("id")),
+        toutLire(() => admin.from("banque_rapprochements").select("id, mouvement_id, banque_mouvements!inner(import_id)").eq("organisation_id", compte.organisation_id).eq("statut", "valide").eq("banque_mouvements.import_id", ancienId).order("id")),
+      ]);
+      if (anciennes.error || validees.error) return { erreur: "base", statut: 500 };
+      const faites = new Set([...anciennes.data.filter((m: any) => m.statut === "rapproche" || m.statut === "ignore" || m.note).map((m: any) => m.id), ...validees.data.map((r: any) => r.mouvement_id)]);
+      dejaImporte = { ...(meme.data as any), ...repriseAttendue(anciennes.data, faites, releve.mouvements) };
+    }
     const controles = controlerReleve(releve, {
       compte: { numero: compte.numero, devise: compte.devise },
       precedent: avant.data ? { periode: avant.data.periode, solde_fin: Math.round(Number(avant.data.solde_fin) * 100) } : null,
-      dejaImporte: meme.data,
+      dejaImporte,
       connues: new Set((connus.data || []).map((x: any) => x.empreinte)),
       aujourdhui: jourLocal(ctx),
     });

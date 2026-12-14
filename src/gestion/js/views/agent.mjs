@@ -11,7 +11,7 @@ import { tr, N_, pluriel, langueActive, moisLong } from "../i18n.mjs";
 import { morceauxLiens, adresseEcran } from "../agent-liens.mjs";
 import { estOutilArgent, suggestionsArgent } from "../agent-argent-ecran.mjs";
 import { separerResume, siegesAVerifier, siegesAChoisir, siegesDeCarte, lieuxAVerifier, lieuxManquants, avecLieuxSaisis, sansLien, manquesDossier, prixRefuse, prixAConfirmer, dossierRemplace, doublonPossible } from "../agent-calc.mjs";
-import { agentActif, filDepuis, listeConversations, quand, propositionDepuisCarte, reservationDepuisCarte, reservationModifiee, lignesFrise, reglageApplique, prestationModifiee, listeAmeliorations, bloquantsReponse, resteBloque, CONTROLE_IMPOSSIBLE, MONTANT_MASQUE, titreConversation, titreAutomatique, nomDepuisCartes, chercherConversations, echangeWhatsApp, dossiersDeLaCarte, montantsDuTexte } from "../agent-calc.mjs";
+import { agentActif, CLE_BROUILLON, filDepuis, listeConversations, quand, propositionDepuisCarte, reservationDepuisCarte, reservationModifiee, lignesFrise, reglageApplique, prestationModifiee, listeAmeliorations, bloquantsReponse, resteBloque, CONTROLE_IMPOSSIBLE, MONTANT_MASQUE, titreConversation, titreAutomatique, nomDepuisCartes, chercherConversations, echangeWhatsApp, dossiersDeLaCarte, montantsDuTexte } from "../agent-calc.mjs";
 // Le même découpage que la recherche de WhatsApp : chaque mot qui commence par un mot cherché est marqué (AS-06).
 import { morceauxSurlignes } from "../whatsapp-relie-calc.mjs";
 import { texteDuree } from "../agent-planifier.mjs";
@@ -60,7 +60,6 @@ const LIBELLES_MODIF = { vol: N_("Numéro de vol"), sieges: N_("Sièges enfant")
 
 // Une demande collée dans une autre entreprise que la sienne (« Transfer request » du site VIP Taxi Lanta dans Secret) : le message passe à
 // l'Assistant de l'autre entreprise, dans une nouvelle conversation, prêt à être envoyé.
-const CLE_BROUILLON = "gestion-agent-brouillon";
 
 const ERREURS = {
   assistant_eteint: N_("L'assistant est éteint pour cette entreprise (Réglages)."),
@@ -756,7 +755,8 @@ export async function vueAgent(idOuvert = "") {
       sessionStorage.removeItem(CLE_QUESTION_AGENT);
       if (!conv) {
         const b = sessionStorage.getItem(CLE_BROUILLON);
-        if (b) (sessionStorage.removeItem(CLE_BROUILLON), (champ.value = b), ajuster());
+        // Posée avant que l'écran soit dans la page : la hauteur de la zone se reprend à l'affichage suivant (texte coupé sur téléphone).
+        if (b) (sessionStorage.removeItem(CLE_BROUILLON), (champ.value = b), ajuster(), requestAnimationFrame(ajuster));
         // La vue « À faire » de WhatsApp : sa question part au clic de la personne, une seule fois.
         questionBoite = questionBoiteAOuvrir(brutQ, { entiteId: etat.entiteId });
       }

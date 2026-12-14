@@ -1722,7 +1722,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       const debut = `${periode}-01`;
       const [a, m] = periode.split("-").map(Number);
       const fin = new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10);
-      const [mv, rp, qs, dp, cats] = await Promise.all([
+      const [mv, rp, qs, dp, cats, contr] = await Promise.all([
         // Par les fonctions : les lignes de salaire arrivent avec leur montant sans leur détail à qui n'a pas « salaires.voir » (migration
         // 213 ; la lecture directe ne les rend pas), libellé et raison masqués à qui ne voit pas la cible (migration 205).
         imp ? sb.rpc("banque_mouvements_import", { p_import: imp.id }) : { data: [], error: null },
@@ -1730,6 +1730,8 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         imp ? sb.from("banque_questions").select("*").eq("import_id", imp.id).order("cree_le") : { data: [], error: null },
         sb.rpc("banque_depenses_mois", { p_entite: compte.entite_id, p_debut: debut, p_fin: fin }),
         sb.from("banque_categories").select("*").eq("organisation_id", compte.organisation_id).order("ordre"),
+        // Les comptes connus (migration 203). La base ne rend à chacun que ce qu'il a le droit de voir (salaires, migration 213).
+        sb.from("banque_contreparties").select("id, banque, compte, nom_cle, nom, genre, client_id, partenaire_id, categorie, libelle, vu_fois, dernier_le, clients(prenom, nom), partenaires(nom)").eq("organisation_id", compte.organisation_id).order("dernier_le", { ascending: false }).limit(1000),
       ]);
       // Les parts validées des autres relevés sur les mêmes fiches (la base compte tous les mois) : colonnes lisibles en direct (migration 205),
       // les lignes de salaire ne sont pas rendues à qui ne les voit pas (213).
@@ -1757,7 +1759,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       for (let i = 0; i < idsPaiements.length; i += 100) paiementsVises.push(...(verifie(await sb.from("paiements").select("id, entite_id, dossier_id, montant, date").in("id", idsPaiements.slice(i, i + 100))) || []));
       // Pièces par mouvement (migration 218) et phrase traduite par l'IA (fonction « banque ») : pas encore en ligne. L'écran ne montre ni l'un
       // ni l'autre tant que la capacité n'est pas là : aucun geste sans effet.
-      return { autresParts, paiementsVises, capacites: { justificatifs: false, phrase: false }, imports, imp, mouvements: verifie(mv) || [], rapprochements: verifie(rp) || [], questions: verifie(qs), depenses: verifie(dp) || [], categories: verifie(cats), justificatifs: [], contexte: {} };
+      return { autresParts, paiementsVises, capacites: { justificatifs: false, phrase: false }, imports, imp, mouvements: verifie(mv) || [], rapprochements: verifie(rp) || [], questions: verifie(qs), depenses: verifie(dp) || [], categories: verifie(cats), contreparties: verifie(contr) || [], justificatifs: [], contexte: {} };
     },
     // Toutes les parts validées sur des fiches, tous relevés confondus (colonnes lisibles en direct, migration 205) : les questions de la comptabilité
     // partent de la fiche et demandent si la banque la prouve.
