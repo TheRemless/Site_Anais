@@ -22,6 +22,7 @@ import { ErreurReleve, bloquants, controlerReleve, empreinteMouvement, lireRelev
 import { MODELE, MAX_MOUVEMENTS_IA, cleRefus, dejaRapproche, resteDesMouvements, couplesValides, serviceActif, ligneJournal, lireReponse, parametresAppel, preparerCandidats, promptRapprochement, reglesDuCode, validerRapprochement } from "./rapprocher.js";
 import { choisirSouvenirs } from "../agent/memoire.js";
 import { grilleDepuisPdf, parametresPdf } from "./pdf.js";
+import { ErreurPdf, ouvrirPdf, versBase64 } from "./pdf-ouvrir.js";
 import { chiffrerMotDePasse, cleDepuis, dechiffrerMotDePasse, motDePasseValide, sceller } from "./secret.js";
 
 const ACTIONS = ["mot_de_passe", "lire", "importer", "rapprocher"];
@@ -184,6 +185,16 @@ Deno.serve(async (req) => {
     let lignes: string[][];
     let source: "xls" | "pdf";
     let lecturePdf: { grille: string[][]; sceau: string } | null = null;
+    // Le mot de passe des fichiers du compte, s'il est posé : le même pour l'export Excel et le PDF.
+    const motDePasse = async (): Promise<{ mdp?: string; illisible?: boolean }> => {
+      const s = await admin.from("banque_comptes_secrets").select("chiffre").eq("compte_id", compte.id).eq("organisation_id", compte.organisation_id).maybeSingle();
+      if (!s.data) return {};
+      try {
+        return { mdp: await dechiffrerMotDePasse(await cleDepuis(Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")), compte.id, s.data.chiffre) };
+      } catch {
+        return { illisible: true };
+      }
+    };
     if (estPdf) {
       // La lecture faite à l'aperçu revient scellée (HMAC sur l'empreinte du fichier et la grille) : l'import enregistre exactement ce
       // qui a été montré, sans second appel à Claude. Un sceau absent ou faux : nouvelle lecture.
@@ -193,24 +204,27 @@ Deno.serve(async (req) => {
         lignes = recue.grille.map((l: unknown[]) => (Array.isArray(l) ? l.map((c) => String(c ?? "")) : []));
       } else {
         if (!anthropicCle) return { erreur: "non_configure", statut: 503 };
+        const secret = await motDePasse();
+        if (secret.illisible) return { erreur: "secret_illisible", statut: 500 };
+        // Un PDF protégé s'ouvre avant tout : un mot de passe refusé ne réserve rien sur le quota.
+        let ouvert: Uint8Array;
+        try {
+          ouvert = await ouvrirPdf(octets, secret.mdp);
+        } catch (e) {
+          if (e instanceof ErreurPdf) return { erreur: e.code, statut: 400 };
+          throw e;
+        }
         const refus = await controlerBudget();
         if (refus) return { reponse: refus };
-        const { lu } = await appelerClaude("banque_pdf", parametresPdf(demande.fichier, MODELE));
+        const { lu } = await appelerClaude("banque_pdf", parametresPdf(ouvert === octets ? demande.fichier : versBase64(ouvert), MODELE));
         if (!lu.ok) return { erreur: `pdf_${lu.statut}`, statut: 502 };
         lignes = grilleDepuisPdf(lu.valeur);
       }
       if (cleSceau) lecturePdf = { grille: lignes, sceau: await sceller(cleSceau, `${empreinte}|${JSON.stringify(lignes)}`) };
       source = "pdf";
     } else {
-      const s = await admin.from("banque_comptes_secrets").select("chiffre").eq("compte_id", compte.id).eq("organisation_id", compte.organisation_id).maybeSingle();
-      let mdp: string | undefined;
-      if (s.data) {
-        try {
-          mdp = await dechiffrerMotDePasse(await cleDepuis(Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")), compte.id, s.data.chiffre);
-        } catch {
-          return { erreur: "secret_illisible", statut: 500 };
-        }
-      }
+      const { mdp, illisible } = await motDePasse();
+      if (illisible) return { erreur: "secret_illisible", statut: 500 };
       try {
         lignes = (await lireXls(octets, mdp)).lignes;
       } catch (e) {
