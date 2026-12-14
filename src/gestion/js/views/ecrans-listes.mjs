@@ -53,6 +53,12 @@ export function chargerStyleEcrans() {
   }
 }
 
+// Un écran qui lit ses filtres dans l'adresse, rouvert sans eux (par le menu), quitte la vue filtrée : sa puce resterait allumée à tort.
+export function vueSelonAdresse(liste) {
+  const v = vueActive(cleListe(), liste);
+  if (v && !location.hash.includes("?") && Object.values(v.filtres || {}).some(Boolean)) choisirVue(cleListe(), liste, "");
+}
+
 // La rangée des vues et le bouton « Personnaliser ». `filtres()` : ce que l'écran montre (à enregistrer comme vue) ; `appliquer(vue|null)` :
 // remettre l'écran sur une vue (null : comme d'habitude) ; `apres()` : redessiner après un réglage.
 export function barreVues({ liste, filtres = () => ({}), appliquer, apres }) {

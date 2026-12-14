@@ -52,7 +52,7 @@ import { blocOptionsReservation } from "./options-reservation.mjs";
 import { statutRenomme } from "../ecrans-calc.mjs";
 import { appliquerFormulaire } from "./ecrans-formulaires.mjs";
 import { extrasChoisis } from "../ecrans-listes-calc.mjs";
-import { contexteListes, cleListe, barreVues, quandChampsPrets, texteCourt } from "./ecrans-listes.mjs";
+import { contexteListes, cleListe, barreVues, vueSelonAdresse, quandChampsPrets, texteCourt } from "./ecrans-listes.mjs";
 
 const nomStatutResa = (code) => statutRenomme("reservation", code) || (STATUTS_RESERVATION[code] ? tr(STATUTS_RESERVATION[code]) : code);
 export const pastilleReservation = (code) => h("span", { class: `statut r-${code}` }, h("span", { class: "point", "aria-hidden": "true" }), nomStatutResa(code));
@@ -1269,6 +1269,7 @@ function menuEntete() {
 }
 
 export function vueReservations() {
+  vueSelonAdresse("reservations");
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   // Le jour de l'organisation, pas celui de l'appareil : « À venir » compte comme la fiche du partenaire, même consulté depuis la Suisse.
   const ajd = jourLocal();

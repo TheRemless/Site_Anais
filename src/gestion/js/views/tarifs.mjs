@@ -10,9 +10,10 @@ import { ouvrirChampsFiches, rechercheChamps } from "./champs-fiches.mjs";
 import { tr, pluriel, N_ } from "../i18n.mjs";
 import { teteSection, ongletsPartenaires } from "./listes-commun.mjs";
 import { colonnesDe, colonnesChoisies, triDeDepart } from "../ecrans-listes-calc.mjs";
-import { contexteListes, cleListe, barreVues, texteCourt } from "./ecrans-listes.mjs";
+import { contexteListes, cleListe, barreVues, vueSelonAdresse, texteCourt } from "./ecrans-listes.mjs";
 
 export function vueTarifs() {
+  vueSelonAdresse("tarifs");
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   const presentes = FAMILLES.filter(([code]) => etat.db.prestations.some((p) => p.famille === code));
   // Taxi : on ouvre sur les transferts, la famille des courses (audit n° 20).

@@ -14,9 +14,10 @@ import { TRANCHE, boutonPlus } from "./plus.mjs";
 import { minutesDeDuree } from "../liste-filtrable-calc.mjs";
 import { chargerFeuille } from "./liste-filtrable.mjs";
 import { colonnesDe, colonnesChoisies, triDeDepart } from "../ecrans-listes-calc.mjs";
-import { contexteListes, cleListe, barreVues, texteCourt } from "./ecrans-listes.mjs";
+import { contexteListes, cleListe, barreVues, vueSelonAdresse, texteCourt } from "./ecrans-listes.mjs";
 
 export function vueTrajets() {
+  vueSelonAdresse("trajets");
   chargerFeuille("liste-filtrable", "css/liste-filtrable.css");
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   const places = lieux(etat.db.trajets);

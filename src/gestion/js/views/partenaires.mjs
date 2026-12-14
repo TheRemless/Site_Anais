@@ -39,7 +39,7 @@ import { doublonsPartenaire } from "../fusion-partenaires-calc.mjs";
 import { blocBanque } from "./banque-partenaire.mjs";
 import { appliquerFormulaire } from "./ecrans-formulaires.mjs";
 import { colonnesDe, colonnesChoisies, triDeDepart } from "../ecrans-listes-calc.mjs";
-import { contexteListes, cleListe, barreVues, quandChampsPrets, texteCourt } from "./ecrans-listes.mjs";
+import { contexteListes, cleListe, barreVues, vueSelonAdresse, quandChampsPrets, texteCourt } from "./ecrans-listes.mjs";
 
 export { prix, voitNets };
 // Nets et marges des tarifs : jamais en Taxi, où le chauffeur n'est pas payé par l'agence et aucun tarif n'a de net.
@@ -104,6 +104,7 @@ function servicesAVenir() {
 // Un partenaire masqué (inactif) reste dans la liste, en gris, quand on coche « Afficher les masqués » : on le retrouve et on le réactive sans l'URL (audit n° 5).
 const TELEPHONE_MQ = "not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse)";
 export function listePartenaires() {
+  vueSelonAdresse("partenaires");
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   const corps = h("div", { class: "lst-corps" });
   const mobile = matchMedia(TELEPHONE_MQ).matches;

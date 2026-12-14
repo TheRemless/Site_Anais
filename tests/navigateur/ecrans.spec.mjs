@@ -89,6 +89,22 @@ for (const [ecran, viewport] of [["ordinateur", ORDINATEUR], ["téléphone", TEL
     await expect(cherche).toHaveValue("e");
     await gestion.sain();
 
+    // Partenaires lit ses filtres dans l'adresse : revenu par le menu, plus aucune vue filtrée n'y paraît choisie.
+    await gestion.aller("#/partenaires");
+    const rech = page.locator("#rech-partenaires, #rech-partenaires-tel").locator("visible=true");
+    await rech.fill("démo");
+    await page.locator(".ec-barre").getByRole("button", { name: "Personnaliser" }).click();
+    await d().locator("#ec-vue-nom").fill("Les démos");
+    await d().getByRole("button", { name: "Enregistrer la vue" }).click();
+    await expect(page.getByText("Vue enregistrée.").last()).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.locator(".ec-vues").getByRole("button", { name: "Les démos" }).click();
+    await expect(rech).toHaveValue("démo");
+    await gestion.aller("#/");
+    await gestion.aller("#/partenaires");
+    await expect(rech).toHaveValue("");
+    await expect(page.locator(".ec-vues").getByRole("button", { name: "Les démos" })).toHaveAttribute("aria-pressed", "false");
+
     await gestion.aller("#/personnaliser?s=statuts");
     await page.locator("#ec-st-dossier-solde").fill("Tout réglé");
     // Deux statuts au même nom : refusé, avec la raison.
