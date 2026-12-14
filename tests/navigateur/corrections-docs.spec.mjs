@@ -93,6 +93,8 @@ for (const [format, viewport] of [["ordinateur", ORDINATEUR], ["téléphone", TE
       await gestion.entreprise("Excursions démo");
       await gestion.aller("#/");
       if (format === "téléphone") await page.locator(".aj-onglet-afaire").click();
+      // Le bloc des automatismes arrive après la colonne : on l'attend avant de regarder s'il est replié.
+      await expect(page.locator(".aj-afaire [data-groupe^='auto-']").first()).toBeVisible();
       const groupe = page.locator(".aj-afaire .auto-groupe > button[aria-expanded='false']");
       if (await groupe.count()) await groupe.first().click();
       const ligne = page.locator(".aj-afaire .auto-item").first();

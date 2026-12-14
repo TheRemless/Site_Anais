@@ -83,7 +83,9 @@ for (const [ecran, viewport] of [["ordinateur", ORDINATEUR], ["téléphone", TEL
       await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
       await m.getByRole("button", { name: gestion.t("Copier"), exact: true }).click();
       await expect(page.locator(`[data-cle="${cleMessage}"]`)).toHaveCount(0);
-      expect((await gestion.donnees()).automatismes_faits.map((x) => x.cle)).toContain(cleMessage);
+      // Un message groupé par dossier se garde service par service : la marque porte la règle et la date, et le service à la place du dossier.
+      const [regle, , jour] = cleMessage.split(":");
+      expect((await gestion.donnees()).automatismes_faits.map((x) => x.cle)).toContainEqual(expect.stringMatching(new RegExp(`^${regle}:[^:]+:${jour}$`)));
       await gestion.sain();
     });
   });
