@@ -675,6 +675,7 @@ span.cf-voisin { opacity: 0.35; }
 .cf-ligne.masque { background: var(--surface-2); }
 .cf-ordre { display: flex; flex-direction: column; gap: 4px; }
 .cf-ordre button { min-width: var(--cible); padding: 0; }
-.cf-corps { display: grid; gap: 4px; min-width: 0; }
+.cf-corps { display: grid; gap: 0 12px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); min-width: 0; align-content: start; }
+.cf-corps > :nth-child(n + 3), .cf-pied { grid-column: 1 / -1; }
 .cf-pied { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; }
 .cf-pied .aide { margin: 0; }

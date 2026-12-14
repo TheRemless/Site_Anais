@@ -98,12 +98,14 @@ export const ligneEnfant = (p, prestations = [], quand = {}) => {
 // Tarif à périodes (prix-calc.mjs) : le prix est celui d'un jour libre du séjour. Les prix diffèrent d'un jour libre à l'autre : le moins
 // cher, annoncé « from » (`aPartirDe`). Sans période ou sans jour connu, rien ne change.
 function aUnJourLibre(x, prestations, jours) {
-  const tous = [x.prestation, ...(x.radeau ? x.radeau.paliers.map((t) => t.prestation) : [])];
-  if (!(jours || []).length || !tous.some((p) => saisonsDe(p).length || (p.enfant_de && saisonsDe(p.tarif_brut).length))) return x;
+  const tous = [x.prestation, x.enfant, ...(x.radeau ? x.radeau.paliers.map((t) => t.prestation) : [])];
+  if (!(jours || []).length || !tous.some((p) => p && saisonsDe(p.tarif_brut || p).length)) return x;
+  // Le prix enfant peut n'exister qu'en saison.
+  const avecEnfant = x.enfants > 0 && x.famille !== "quad" && !x.radeau;
   const le = (date) => {
     const prestation = tarifAu(x.prestation, { date });
     const radeau = x.radeau ? { ...x.radeau, paliers: x.radeau.paliers.map((t) => ({ ...t, prestation: tarifAu(t.prestation, { date }) })) } : x.radeau;
-    const enfant = x.enfant ? ligneEnfant(x.prestation, prestations, { date }) : x.enfant;
+    const enfant = avecEnfant ? ligneEnfant(x.prestation, prestations, { date }) : x.enfant;
     const cout = [prestation, enfant, ...(radeau ? radeau.paliers.map((t) => t.prestation) : [])].reduce((t, p) => t + (p ? Number(p.prix_vente) || 0 : 0), 0);
     return { ...x, prestation, radeau, enfant, cout };
   };

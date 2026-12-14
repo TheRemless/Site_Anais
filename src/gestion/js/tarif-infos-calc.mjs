@@ -55,3 +55,39 @@ export function resumeVariantes(tarif) {
   const groupe = paliersDe(tarif && tarif.details).length > 0 || saisonsDe(tarif).some((s) => paliersDe(s).length);
   return [n ? pluriel(n, N_("{n} période"), N_("{n} périodes")) : "", groupe ? tr("prix selon le groupe") : ""].filter(Boolean).join(", ");
 }
+
+// ---- Supplément -------------------------------------------------------------------------------------------------------------------
+export const memesDates = (a, b) => !!a.annuel === !!b.annuel && a.du === b.du && a.au === b.au;
+// Le tarif « par personne supplémentaire » reçoit les mêmes périodes que son tarif de base (`lignes` : ce que rend `lire().supplement`).
+// Seules les périodes du tarif de base sont touchées. `nets` : la personne voit les nets (sinon ceux du supplément restent tels quels).
+// Rend { saisons, netSaisons } à écrire, ou null quand rien ne change.
+export function periodesDuSupplement(sup, netSup, lignes, departIds, { nets = true } = {}) {
+  const avant = saisonsDe(sup).map((s) => ({ ...s }));
+  const netsAvant = ((((netSup || {}).details || {}).saisons) || []).map((s) => ({ ...s }));
+  let saisons = avant.map((s) => ({ ...s }));
+  let netSaisons = netsAvant.map((s) => ({ ...s }));
+  const trouver = (l) => saisons.find((s) => s.id === l.id) || saisons.find((s) => memesDates(s, l));
+  const gardees = new Set(lignes.map((l) => l.id));
+  // Une période retirée du tarif de base quitte aussi le supplément.
+  for (const id of departIds) if (!gardees.has(id)) (saisons = saisons.filter((s) => s.id !== id)), (netSaisons = netSaisons.filter((s) => s.id !== id));
+  for (const l of lignes) {
+    let s = trouver(l);
+    if (l.prix === null && l.net === null) {
+      // Plus de supplément pour cette période : celle qu'on a vue dans la fiche, ou venue d'elle, s'en va.
+      if (s && (l.avait || s.id === l.id)) {
+        saisons = saisons.filter((y) => y !== s);
+        netSaisons = netSaisons.filter((y) => y.id !== s.id);
+      }
+      continue;
+    }
+    if (!s) saisons.push((s = { id: l.id }));
+    Object.assign(s, { ...(l.nom ? { nom: l.nom } : {}), du: l.du, au: l.au, annuel: l.annuel });
+    if (l.prix === null) delete s.prix;
+    else s.prix = l.prix;
+    if (!nets) continue;
+    netSaisons = netSaisons.filter((y) => y.id !== s.id);
+    if (l.net !== null) netSaisons.push({ id: s.id, net: l.net });
+  }
+  const meme = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  return meme(saisons, avant) && meme(netSaisons, netsAvant) ? null : { saisons, netSaisons };
+}

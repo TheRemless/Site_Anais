@@ -8,14 +8,13 @@ import { lireMontant } from "../montant-calc.mjs";
 import { montantEnDevise, formatNombre } from "../calc.mjs";
 import { entreeMontant, montrerCompris, refuserMontant, refusSaisie } from "./champ-montant.mjs";
 import { nombrePrix, saisonsDe, paliersDe, saisonContient, joursDeSaison, tarifAu, netAu } from "../prix-calc.mjs";
-import { datesDePeriode, nomDePeriode, mentionDuJour } from "../tarif-infos-calc.mjs";
+import { datesDePeriode, nomDePeriode, mentionDuJour, memesDates } from "../tarif-infos-calc.mjs";
 import { chargerListesCss } from "./listes-css.mjs";
 
 const texte = (v) => (v === null || v === undefined ? "" : String(v));
 const PAR_PERSONNE = ["pp", "ad"];
 // Une date pour le champ d'une période annuelle (« MM-JJ ») : l'année en cours, une bissextile pour le 29 février.
 const dateDeMoisJour = (md, annee) => `${md === "02-29" ? "2028" : annee}-${md}`;
-const memesDates = (a, b) => !!a.annuel === !!b.annuel && a.du === b.du && a.au === b.au;
 
 // `x` : le tarif ; `net` : sa ligne de nets ou null ; `nets` : la personne voit les nets ; `fige` : elle ne change pas les prix de vente.
 // `unite()` : l'unité choisie dans la fiche ; `autres` : les autres tarifs (pour reprendre leurs dates) ; `supplement()` : le tarif « par
@@ -28,7 +27,7 @@ export function editeurVariantes({ x, net = null, nets = false, fige = false, un
   const netsSaisons = new Map((Array.isArray(dn.saisons) ? dn.saisons : []).map((s) => [s.id, s]));
   const palierEtat = (t, ns) => {
     const n = (ns || []).find((y) => Number(y.de) === Number(t.de)) || {};
-    return { de: texte(t.de), prix: texte(t.prix), enfant: texte(t.enfant), net: texte(n.net), netEnfant: texte(n.net_enfant), els: {} };
+    return { de: texte(t.de), prix: texte(t.prix), enfant: texte(t.enfant), net: texte(n.net), netEnfant: texte(n.net_enfant), existant: true, els: {} };
   };
   // Le supplément déjà réglé sur la même période (même identifiant, sinon mêmes dates).
   const periodeDuSupplement = (s) => {
@@ -40,7 +39,7 @@ export function editeurVariantes({ x, net = null, nets = false, fige = false, un
     const n = netsSaisons.get(s.id) || {};
     const sup = periodeDuSupplement(s);
     const netSup = sup ? (((netDe(supplement()) || {}).details || {}).saisons || []).find((y) => y.id === sup.id) || {} : {};
-    return { id: s.id || uid(), avaitSupp: !!sup, nom: texte(s.nom), du: s.du || "", au: s.au || "", annuel: s.annuel !== false, prix: texte(s.prix), enfant: texte(s.enfant), net: texte(n.net), netEnfant: texte(n.net_enfant), supp: texte(sup && sup.prix), netSupp: texte(netSup.net), paliers: paliersDe(s).map((t) => palierEtat(t, n.paliers)), ouvert, els: {} };
+    return { id: s.id || uid(), existant: true, avaitSupp: !!sup, nom: texte(s.nom), du: s.du || "", au: s.au || "", annuel: s.annuel !== false, prix: texte(s.prix), enfant: texte(s.enfant), net: texte(n.net), netEnfant: texte(n.net_enfant), supp: texte(sup && sup.prix), netSupp: texte(netSup.net), paliers: paliersDe(s).map((t) => palierEtat(t, n.paliers)), ouvert, els: {} };
   };
   const periodes = saisonsDe(x).map((s) => periodeEtat(s));
   const paliers = paliersDe(d).map((t) => palierEtat(t, dn.paliers));
@@ -51,11 +50,12 @@ export function editeurVariantes({ x, net = null, nets = false, fige = false, un
   const avis = h("ul", { class: "tp-avis", role: "status" });
   const essai = h("div", { class: "tp-essai-resultat", role: "status" });
   const erreur = h("p", { class: "erreur-form", role: "alert" });
-  const essaiDate = h("input", { id: "tp-essai-date", type: "date", value: ajd, oninput: () => majEssai() });
-  const essaiNb = h("input", { id: "tp-essai-nb", inputmode: "numeric", value: "2", autocomplete: "off", oninput: () => majEssai() });
+  const essaiDate = h("input", { id: "tp-essai-date", type: "date", value: ajd, "data-sans-garde": "1", oninput: () => majEssai() });
+  const essaiNb = h("input", { id: "tp-essai-nb", inputmode: "numeric", value: "2", autocomplete: "off", "data-sans-garde": "1", oninput: () => majEssai() });
 
   const enfantPermis = () => PAR_PERSONNE.includes(unite());
-  const paliersPermis = () => unite() !== "sup";
+  // Ni pour un supplément (il compte les personnes en plus), ni pour une location (elle se compte en jours).
+  const paliersPermis = () => !["sup", "day"].includes(unite());
   const argent = (v) => (devise() ? montantEnDevise(v, devise()) : formatNombre(v));
   const lu = (v) => lireMontant(v).valeur ?? null;
 
@@ -115,7 +115,9 @@ export function editeurVariantes({ x, net = null, nets = false, fige = false, un
     const nom = h("input", { id: `tp-nom-${i}`, value: p.nom, maxlength: 60, autocomplete: "off", readonly: fige, placeholder: tr("Haute saison, Nouvel An…") });
     nom.addEventListener("input", () => ((p.nom = nom.value), majResumes()));
     const du = h("input", { id: `tp-du-${i}`, type: "date", readonly: fige, value: p.du ? (p.annuel ? dateDeMoisJour(p.du.slice(-5), annee) : p.du) : "" });
-    const au = h("input", { id: `tp-au-${i}`, type: "date", readonly: fige, value: p.au ? (p.annuel ? dateDeMoisJour(p.au.slice(-5), annee) : p.au) : "" });
+    // Une période annuelle qui passe le 31 décembre finit l'année suivante : « 01.11.2026 au 30.04.2027 ».
+    const anneeFin = p.annuel && p.du && p.au && p.au.slice(-5) < p.du.slice(-5) ? String(Number(annee) + 1) : annee;
+    const au = h("input", { id: `tp-au-${i}`, type: "date", readonly: fige, value: p.au ? (p.annuel ? dateDeMoisJour(p.au.slice(-5), anneeFin) : p.au) : "" });
     p.els.du = du;
     p.els.au = au;
     const annuel = h("input", { id: `tp-annuel-${i}`, type: "checkbox", checked: p.annuel, disabled: fige });
@@ -182,12 +184,13 @@ export function editeurVariantes({ x, net = null, nets = false, fige = false, un
     const netJour = nets ? netAu(tarif, ligneNet, quand) : null;
     const mention = mentionDuJour(tarif, quand);
     const enfant = enfantPermis() ? nombrePrix(jour.details.enfant) : null;
-    essai.replaceChildren(
+    // replaceChildren écrirait « null » pour une partie absente : seules les parties présentes passent.
+    essai.replaceChildren(...[
       h("strong", null, jour.prix_vente === null || jour.prix_vente === undefined ? tr("prix à saisir") : argent(jour.prix_vente)),
       enfant !== null ? h("span", null, tr("enfant {prix}", { prix: argent(enfant) })) : null,
       netJour && nombrePrix(netJour.net) !== null ? h("span", null, tr("net {prix}", { prix: argent(nombrePrix(netJour.net)) })) : null,
-      h("span", { class: "doux" }, mention || tr("prix habituel"))
-    );
+      h("span", { class: "doux" }, mention || tr("prix habituel")),
+    ].filter(Boolean));
   }
 
   function majResumes() {
@@ -238,7 +241,7 @@ export function editeurVariantes({ x, net = null, nets = false, fige = false, un
         const p = modeles.find((y) => y.id === e.target.value);
         e.target.value = "";
         if (!p) return;
-        for (const s of saisonsDe(p)) if (!periodes.some((y) => memesDates(y, s))) periodes.push({ ...periodeEtat({ id: s.id, nom: s.nom, du: s.du, au: s.au, annuel: !!s.annuel }, true), prix: "", enfant: "", net: "", netEnfant: "" });
+        for (const s of saisonsDe(p)) if (!periodes.some((y) => memesDates(y, s))) periodes.push({ ...periodeEtat({ id: s.id, nom: s.nom, du: s.du, au: s.au, annuel: !!s.annuel }, true), prix: "", enfant: "", net: "", netEnfant: "", existant: false });
         dessiner();
       } }, h("option", { value: "" }, tr("Reprendre les dates d'un autre tarif")), modeles.map((p) => h("option", { value: p.id }, p.libelle)))
     : null;
@@ -254,6 +257,9 @@ export function editeurVariantes({ x, net = null, nets = false, fige = false, un
     erreur
   );
   dessiner();
+
+  // Sans le droit des nets, une période ou un palier déjà là peut ne porter que des nets, qu'on ne voit pas : ils ne sont pas jugés vides.
+  const videRefuse = (o) => nets || !o.existant;
 
   // Lit la saisie. Rend null (la raison est affichée, le champ a le focus) ou { details, netDetails, supplement }.
   const lire = () => {
@@ -290,7 +296,8 @@ export function editeurVariantes({ x, net = null, nets = false, fige = false, un
         if (vus.has(Number(t.de))) return refus(p, t.els.de, tr("Deux paliers commencent au même nombre de personnes."));
         vus.add(Number(t.de));
         if (!montantsLus(t, ["prix", "enfant", "net", "netEnfant"], p)) return null;
-        if (lu(t.prix) === null && lu(t.enfant) === null && lu(t.net) === null && lu(t.netEnfant) === null) return refus(p, t.els.prix, tr("Indiquez le prix de ce palier, ou retirez-le."));
+        // Un palier a toujours son prix : sans lui, le groupe retomberait sur le prix habituel et non sur le palier d'en dessous.
+        if (videRefuse(t) && lu(t.prix) === null) return refus(p, t.els.prix, tr("Indiquez le prix de ce palier, ou retirez-le."));
       }
       return true;
     };
@@ -301,7 +308,7 @@ export function editeurVariantes({ x, net = null, nets = false, fige = false, un
       if (!p.annuel && p.au < p.du) return refus(p, p.els.au, tr("La date de fin est avant la date de début."));
       if (verifierPaliers(paliersPermis() ? p.paliers : [], p) !== true) return null;
       const rempli = [p.prix, p.enfant, p.net, p.netEnfant, p.supp, p.netSupp].some((v) => lu(v) !== null) || (paliersPermis() && p.paliers.length);
-      if (!rempli) return refus(p, p.els.prix, tr("Indiquez au moins un prix pour cette période, ou retirez-la."));
+      if (!rempli && videRefuse(p)) return refus(p, p.els.prix, tr("Indiquez au moins un prix pour cette période, ou retirez-la."));
     }
     if (verifierPaliers(paliersPermis() ? paliers : [], null) !== true) return null;
     const v = assembler();
@@ -320,38 +327,4 @@ function seChevauchent(a, b, annee) {
   const n = Math.min(joursDeSaison(court), 400);
   for (let i = 0; i < n; i++) if (saisonContient(long, new Date(t0 + i * 86400000).toISOString().slice(0, 10))) return true;
   return false;
-}
-
-// Le tarif « par personne supplémentaire » reçoit les mêmes périodes que son tarif de base (`lignes` : ce que rend `lire().supplement`).
-// Seules les périodes du tarif de base sont touchées. `nets` : la personne voit les nets (sinon ceux du supplément restent tels quels).
-// Rend { saisons, netSaisons } à écrire, ou null quand rien ne change.
-export function periodesDuSupplement(sup, netSup, lignes, departIds, { nets = true } = {}) {
-  const avant = saisonsDe(sup).map((s) => ({ ...s }));
-  const netsAvant = ((((netSup || {}).details || {}).saisons) || []).map((s) => ({ ...s }));
-  let saisons = avant.map((s) => ({ ...s }));
-  let netSaisons = netsAvant.map((s) => ({ ...s }));
-  const trouver = (l) => saisons.find((s) => s.id === l.id) || saisons.find((s) => memesDates(s, l));
-  const gardees = new Set(lignes.map((l) => l.id));
-  // Une période retirée du tarif de base quitte aussi le supplément.
-  for (const id of departIds) if (!gardees.has(id)) (saisons = saisons.filter((s) => s.id !== id)), (netSaisons = netSaisons.filter((s) => s.id !== id));
-  for (const l of lignes) {
-    let s = trouver(l);
-    if (l.prix === null && l.net === null) {
-      // Plus de supplément pour cette période : celle qu'on a vue dans la fiche, ou venue d'elle, s'en va.
-      if (s && (l.avait || s.id === l.id)) {
-        saisons = saisons.filter((y) => y !== s);
-        netSaisons = netSaisons.filter((y) => y.id !== s.id);
-      }
-      continue;
-    }
-    if (!s) saisons.push((s = { id: l.id }));
-    Object.assign(s, { ...(l.nom ? { nom: l.nom } : {}), du: l.du, au: l.au, annuel: l.annuel });
-    if (l.prix === null) delete s.prix;
-    else s.prix = l.prix;
-    if (!nets) continue;
-    netSaisons = netSaisons.filter((y) => y.id !== s.id);
-    if (l.net !== null) netSaisons.push({ id: s.id, net: l.net });
-  }
-  const meme = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-  return meme(saisons, avant) && meme(netSaisons, netsAvant) ? null : { saisons, netSaisons };
 }

@@ -72,6 +72,8 @@ export const EN_PRIX = {
   "La date du service décide. Un champ vide garde le prix habituel. Les réservations, devis et factures déjà faits ne changent pas.": "The service date decides. An empty field keeps the usual price. Existing bookings, quotes and invoices do not change.",
   "Ajouter une période": "Add a period",
   "Vérifier un prix": "Check a price",
+  "Ce tarif change avec la saison : le prix montré est le prix habituel.": "This rate depends on the season: the price shown is the usual price.",
+  "Net au catalogue à cette date : {montant} {unite}.": "Catalogue net on this date: {montant} {unite}.",
   "Indiquez à partir de combien de personnes.": "Enter from how many people.",
   "Deux paliers commencent au même nombre de personnes.": "Two group prices start at the same number of people.",
   "Indiquez le prix de ce palier, ou retirez-le.": "Enter the price of this group, or remove it.",

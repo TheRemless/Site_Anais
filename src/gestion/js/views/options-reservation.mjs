@@ -86,7 +86,7 @@ export function blocOptionsReservation(r, { vente, personnes = () => r.personnes
                 const prix = h("input", { id: `r-opt-${o.ligne_id}`, type: "text", inputmode: "decimal", value: o.unitaire, "aria-label": tr("Prix de l'option {nom}", { nom: o.nom }) });
                 prix.addEventListener("input", () => ((o.prixTape = true), modifierOption(o, "unitaire", prix.value)));
                 // Reprise d'un brouillon : « Vendu au client » est repris avec lui, l'option retient seulement son prix.
-                prix.addEventListener("valeur-posee", () => (o.unitaire = prix.value));
+                prix.addEventListener("valeur-posee", () => ((o.unitaire = prix.value), (o.prixTape = true)));
                 const blocPrix = h("span", { class: "montant-bloc" }, prix);
                 montrerCompris(prix, devise, lireMontant);
                 // Une option par personne : la quantité se change (un seul plongeur sur deux prend la plongée en plus).

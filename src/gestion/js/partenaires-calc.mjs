@@ -554,7 +554,8 @@ export function prixVenteFige(x, catalogue, { droitPrix = false } = {}) {
   }
   if (x.prestation_id) {
     const p = ((catalogue && catalogue.prestations) || []).find((y) => y.id === x.prestation_id);
-    return !!p && !p.sur_place && prixConnu(p.prix_vente);
+    // Le prix du catalogue est celui de la date du service (périodes) : un tarif chiffré seulement en saison n'est figé qu'en saison.
+    return !!p && !p.sur_place && prixConnu(tarifAu(p, { date: x.date_service || "" }).prix_vente);
   }
   return false;
 }

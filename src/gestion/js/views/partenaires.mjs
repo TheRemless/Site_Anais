@@ -12,8 +12,8 @@ import { TYPES_COMMISSION, SUR_PLACE, CHEZ_NOUS, modeParDefaut } from "../operat
 import { FAMILLES, surPlacePossible, nomFamille, libelleUnite, marge, UNITES, chiffres, commissionsPartenaire, paiementPartenaire, utilisations, uniteInitiale, familleInitiale, deplacer, proposable } from "../partenaires-calc.mjs";
 import { prestationEnfantSeparee, prestationSupplement } from "../demande-base.mjs";
 import { tarifAu, saisonsDe, paliersDe, nombrePrix } from "../prix-calc.mjs";
-import { agesDuTarif, texteAges, lireAges, datesDePeriode, nomDePeriode, mentionDuJour, resumeVariantes } from "../tarif-infos-calc.mjs";
-import { editeurVariantes, periodesDuSupplement } from "./tarif-periodes.mjs";
+import { agesDuTarif, texteAges, lireAges, datesDePeriode, mentionDuJour, resumeVariantes, periodesDuSupplement } from "../tarif-infos-calc.mjs";
+import { editeurVariantes } from "./tarif-periodes.mjs";
 import { saisieFiche, lignesLecture, ouvrirChampsFiches } from "./champs-fiches.mjs";
 import { heureDeGrille } from "../pickup-calc.mjs";
 import { vide, cartes, introuvable } from "./commun.mjs";

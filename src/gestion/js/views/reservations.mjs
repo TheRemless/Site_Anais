@@ -1,6 +1,6 @@
 // Réservations auprès des partenaires : liste, formulaire, section d'un dossier, messages.
 import { messageRefus } from "../refus-paiement.mjs";
-import { etat, dossiersAnnules, peut, inserer, modifier, modifierProtege, supprimer, naviguer, nomClient, nomPartenaire, partenaireDe, privePartenaire, netReservation, enregistrerLie, avecNetsGroupes, chargerDossier, chargerDocumentsDe, reglages, entiteActive, modeExcursions, modeTaxi } from "../etat.mjs";
+import { etat, dossiersAnnules, netPrestation, peut, inserer, modifier, modifierProtege, supprimer, naviguer, nomClient, nomPartenaire, partenaireDe, privePartenaire, netReservation, enregistrerLie, avecNetsGroupes, chargerDossier, chargerDocumentsDe, reglages, entiteActive, modeExcursions, modeTaxi } from "../etat.mjs";
 import { reservationsVides } from "../libelles-modele.mjs";
 import { blocZonesPickup } from "./pickup-zones.mjs";
 import { blocChampsPropres, definitionsConnues, chargerChamps } from "./champs.mjs";
@@ -18,8 +18,8 @@ import { siegesLus, siegesTotal, siegesChoisis, detailsAvecSieges, siegesAChoisi
 import { commissionDuPartenaire } from "../demarrage-calc.mjs";
 import { STATUTS_RESERVATION, statutReservation, reservationsDepuisDocument, rattachementsDepuisDocument, rolesDuService, variablesMessage, personnesTexte, dateTexte, typeVoucher, champsVoucherDe, bebesDemandes, TITRES_VOUCHER, datesDepuisReservations, descriptionService, ecartReservation, contenuSansReservation, contenuAvecSurPlace, contenuAvecReservation, contenuAvecServiceDuplique, hotelEtChambre, attenduDepuisFacture, modeParDefaut, commissionPrevue as commissionPrevue_, lieuParDefaut, notePasseport, alerteAvantVeille, dateFinService, locationEnCours, cleMessageReservation, langueClient, optionsDuService, texteOptionService } from "../operations-calc.mjs";
 import { personnesSelonDossier, personnesPourService } from "../dossier-gestes-calc.mjs";
-import { venteDuTarif } from "../demande-base.mjs";
-import { tarifAu, aDesVariantes } from "../prix-calc.mjs";
+import { venteDuTarif, prestationEnfantSeparee } from "../demande-base.mjs";
+import { tarifAu, aDesVariantes, netAu } from "../prix-calc.mjs";
 import { agesDuTarif, texteAges, mentionDuJour, aDesPeriodes } from "../tarif-infos-calc.mjs";
 import { demanderArbitrage } from "./conflit.mjs";
 import { CONTENU_DEFAUT, messagesDefautPour } from "../defauts.mjs";
@@ -670,7 +670,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   // 17.11.2026, D3). Un tarif sans prix ou un service hors catalogue se remplit toujours.
   const droitPrix = peut("partenaires.prix");
   const majVenteFigee = () => {
-    const fige = prixVenteFige({ prestation_id: tarif.value.startsWith("p:") ? tarif.value.slice(2) : null, trajet_id: tarif.value.startsWith("t:") ? tarif.value.slice(2) : null, montant_vente: vente.value.trim() === "" ? null : vente.value }, etat.db, { droitPrix });
+    const fige = prixVenteFige({ prestation_id: tarif.value.startsWith("p:") ? tarif.value.slice(2) : null, trajet_id: tarif.value.startsWith("t:") ? tarif.value.slice(2) : null, montant_vente: vente.value.trim() === "" ? null : vente.value, date_service: date.value }, etat.db, { droitPrix });
     vente.disabled = fige;
     vente.title = fige ? tr("Prix du catalogue : votre rôle ne permet pas de le changer.") : "";
   };
@@ -710,7 +710,8 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     avisPrix.hidden = true;
     const avantEtat = etatVu;
     etatVu = etatSaisi();
-    if (!choisi || !aDesVariantes(choisi)) return;
+    // Le prix enfant peut venir d'un tarif à part, qui a ses propres périodes.
+    if (!choisi || !(aDesVariantes(choisi) || aDesVariantes(prestationEnfantSeparee(choisi, etat.db.prestations)))) return;
     // Prix figé : `venteSelonPersonnes` le calcule déjà ; la date d'une nouvelle réservation le recalcule aussi.
     if (vente.disabled) {
       if (!r.id) venteSelonPersonnes();
@@ -729,8 +730,11 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     const ouverture = (r.prestation_id || null) === choisi.id ? auCatalogue(choisi, { date: r.date_service || "", adultes: Number(p.adultes) || 0, enfants: Number(p.enfants) || 0 }) : null;
     if (total === null || total === lu || maintenant.simple === lu || (r.id && ouverture && ouverture.complet === total)) return;
     const mention = mentionDuJour(choisi, quandSaisi());
+    // Le net de la période, pour qui le voit : la marge se juge sur les deux.
+    const ligneNet = nets && !modeTaxi() ? netAu(choisi, netPrestation(choisi), quandSaisi()) : null;
     avisPrix.replaceChildren(
       h("p", null, mention ? tr("Au catalogue, ce service vaut maintenant {montant} ({mention}). Le montant vendu ne change pas tout seul.", { montant: prix(total), mention }) : tr("Au catalogue, ce service vaut maintenant {montant}, au prix habituel. Le montant vendu ne change pas tout seul.", { montant: prix(total) })),
+      ligneNet && ligneNet.net !== null && ligneNet.net !== undefined ? h("p", { class: "aide" }, tr("Net au catalogue à cette date : {montant} {unite}.", { montant: prix(ligneNet.net), unite: libelleUnite(choisi.unite) })) : "",
       vente.disabled ? h("p", { class: "aide" }, tr("Prix du catalogue : votre rôle ne permet pas de le changer.")) : h("button", { class: "secondaire", type: "button", onclick: () => {
         vente.value = String(total);
         vente.dispatchEvent(new Event("input", { bubbles: true }));
@@ -742,7 +746,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     avisPrix.hidden = false;
   };
   // Les options proposées suivent d'abord : « Vendu au client » les compte dans le calcul qui suit.
-  date.addEventListener("change", () => (blocOptions && blocOptions.redater(), suivrePeriode()));
+  date.addEventListener("change", () => (blocOptions && blocOptions.redater(), majVenteFigee(), suivrePeriode()));
   for (const x of [adultes, enfants]) x.addEventListener("input", suivrePeriode);
   const champTarif = champ(tr("Tarif du catalogue"), tarif);
   champTarif.append(aideTarif);
