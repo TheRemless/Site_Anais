@@ -558,7 +558,7 @@
   "mon_organisation()": [
    "authenticated"
   ],
-  "net_catalogue_ligne(uuid,text,text,boolean)": [],
+  "net_catalogue_ligne(uuid,text,text,boolean,date,numeric)": [],
   "net_reservation_calcule(reservations)": [],
   "nets_garde_liens()": [],
   "nets_garde_rapprochement()": [],

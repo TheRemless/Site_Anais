@@ -133,7 +133,7 @@ export function blocChampsPropres(objet, ligne, { ancre, position = "avant", lec
 const phrase = (t) => `${t.charAt(0).toUpperCase()}${t.slice(1)}.`;
 const masqueesDe = (objet) => masquees(definitionsConnues() || [], objet);
 
-function controle(d, v, { lectureSeule, prefixe }) {
+export function controle(d, v, { lectureSeule, prefixe }) {
   const id = `${prefixe}-${d.cle}`;
   const commun = { id, disabled: lectureSeule, "aria-required": d.obligatoire ? "true" : null };
   if (d.type === "oui_non") return h("select", { ...commun, value: v === true ? "oui" : v === false ? "non" : "" }, h("option", { value: "" }, "—"), h("option", { value: "oui" }, tr("Oui")), h("option", { value: "non" }, tr("Non")));

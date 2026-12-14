@@ -18,6 +18,7 @@ import { DROITS_BROCHURE, comparerBrochure, changerCible, compter, planBrochure,
 import { typesPartenaires, nomType, typeDuPartenaire, zoneDe } from "../types-partenaires-calc.mjs";
 import { messageErreur } from "./assistant-demande.mjs";
 import { preparer, tailleTexte, erreurFichier, LIMITES } from "../pieces-jointes.mjs";
+import { aDesVariantes } from "../prix-calc.mjs";
 
 export const importBrochureDisponible = () => assistantActif(reglages()) && DROITS_BROCHURE.every((d) => peut(d));
 
@@ -283,6 +284,7 @@ function ecranBrochure(p, { aEcrit, fini, depuisAgent = null }) {
         RELECTURE[lu.relecture] ? h("span", { class: "brochure-signal relecture" }, tr(RELECTURE[lu.relecture])) : null,
         lu.prix_repris ? h("span", { class: "brochure-signal info" }, tr("Prix de la case fusionnée")) : null,
         lu.coupee ? h("span", { class: "brochure-signal info" }, tr("Ligne coupée par la photo")) : null,
+        l.genre === "prestation" && l.cible && aDesVariantes(l.cible) ? h("span", { class: "brochure-signal info" }, tr("Périodes et paliers à vérifier : la brochure ne change que le prix habituel")) : null,
       ].filter(Boolean);
       const selecteur =
         l.genre === "prestation" && l.statut !== "illisible"

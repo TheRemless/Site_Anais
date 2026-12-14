@@ -9,6 +9,7 @@ import { h, modal, confirmer, toast } from "../ui.mjs";
 import { formatMontant, formatDate, totaux, montantSurPlace } from "../calc.mjs";
 import { langueClient, contenuAvecSurPlace, contenuAvecReservation, contenuAvecService, contenuSansReservation, attenduDepuisFacture, ecartReservation, personnesTexte, datesDepuisReservations, descriptionService } from "../operations-calc.mjs";
 import { prestationEnfant, prixEnfantDe } from "../demande-base.mjs";
+import { tarifAu, netAu } from "../prix-calc.mjs";
 import { contenuAvecEnfants, lignesIdsAvec } from "../dossier-gestes-calc.mjs";
 import { tr, langueActive } from "../i18n.mjs";
 import { suitePrixDocument } from "../encaisser-calc.mjs";
@@ -33,7 +34,9 @@ const listeService = (cles) => {
 // `langueDoc` : la langue des documents de l'entreprise (anglais chez Secret et Taxi), pour une option ajoutée sur la facture.
 const netPrestationDans = (db, p) => db.prestations_nets.find((n) => n.prestation_id === p.id) || null;
 const netTrajetDans = (db, t) => db.trajets_nets.find((n) => n.trajet_id === t.id) || null;
-const optionsService = (personnes, cx = contexteEntreprise()) => ({ langueDoc: langueClient(cx.reglages()) === "en" ? "en" : "", prestationDe: (id) => cx.db.prestations.find((p) => p.id === id) || null, netDe: (p) => { const n = netPrestationDans(cx.db, p); return n ? n.net : undefined; }, tarifEnfantDe: (pid) => tarifEnfantDans(cx, { prestation_id: pid }), personnes, nomPartenaire: cx.nomPartenaire });
+// `date` : celle du service, qui choisit la période du tarif (prix-calc.mjs) ; les personnes choisissent le palier.
+const quandService = (date, personnes) => ({ date: date || "", personnes: (Number(personnes && personnes.adultes) || 0) + (Number(personnes && personnes.enfants) || 0) || null });
+const optionsService = (personnes, date = "", cx = contexteEntreprise()) => ({ langueDoc: langueClient(cx.reglages()) === "en" ? "en" : "", prestationDe: (id) => cx.db.prestations.find((p) => p.id === id) || null, netDe: (p) => { const n = netAu(p, netPrestationDans(cx.db, p), quandService(date, personnes)); return n ? n.net : undefined; }, tarifEnfantDe: (pid) => tarifEnfantDans(cx, { prestation_id: pid }, quandService(date, personnes)), personnes, nomPartenaire: cx.nomPartenaire });
 
 // Les documents du dossier (devis, factures) avec leur contenu une fois ce service retiré. Vide quand le service n'est sur aucun document.
 export function documentsSansService(documents, r) {
@@ -195,8 +198,10 @@ export function texteRaisonEnfant(raison) {
 
 // Tarif enfant d'une ligne de service, pris dans le catalogue : prix enfant de la prestation (champ « Prix enfant »), sinon la prestation enfant
 // séparée du même partenaire (ancienne façon, toujours valable), sinon le prix enfant du trajet. Le net enfant suit quand on le connaît.
-export const tarifEnfantCatalogue = (l) => tarifEnfantDans(contexteEntreprise(), l);
-function tarifEnfantDans({ db }, l) {
+export const tarifEnfantCatalogue = (l, quand) => tarifEnfantDans(contexteEntreprise(), l, quand);
+// `quand` : la date et le groupe du service ; à défaut, la date de la ligne.
+function tarifEnfantDans({ db }, l, quand = {}) {
+  const jour = { date: quand.date || l.date_service || "", personnes: quand.personnes || null };
   const vide = (x) => x === null || x === undefined || x === "";
   if (l.trajet_id) {
     const t = db.trajets.find((x) => x.id === l.trajet_id);
@@ -208,14 +213,14 @@ function tarifEnfantDans({ db }, l) {
   const p = db.prestations.find((x) => x.id === l.prestation_id);
   if (!p) return null;
   // Champ « Prix enfant » du lot A (`details.enfant`, lu par prixEnfantDe) : le net enfant de la même prestation suit. Un frais réglé sur place n'a pas de ligne enfant.
-  const prix = p.sur_place ? null : prixEnfantDe(p);
+  const prix = p.sur_place ? null : prixEnfantDe(tarifAu(p, jour));
   if (prix !== null) {
-    const n = netPrestationDans(db, p);
+    const n = netAu(p, netPrestationDans(db, p), jour);
     return { unite: Number(prix), net: n && !vide(n.net_enfant) ? Number(n.net_enfant) : null };
   }
-  const e = prestationEnfant(p, db.prestations);
+  const e = prestationEnfant(p, db.prestations, jour);
   if (!e || vide(e.prix_vente)) return null;
-  const n = netPrestationDans(db, e);
+  const n = netAu(e, netPrestationDans(db, e), jour);
   return { unite: Number(e.prix_vente), net: n && !vide(n.net) ? Number(n.net) : null, prestation_id: e.id };
 }
 
@@ -228,19 +233,21 @@ export function suitesDocuments(documents, r, { avant, apres, mode = null, servi
   const personnesChangees = (Number(pb.adultes) || 0) !== (Number(pa.adultes) || 0) || (Number(pb.enfants) || 0) !== (Number(pa.enfants) || 0);
   // `restes` : par document, ce que contenuAvecService n'a pas pu reporter ([{ cle, reservation, facture }]).
   const out = { changements: [], ajoutees: [], retirees: [], raisonEnfant: "", restes: new Map() };
+  // Une ligne ajoutée (enfant) prend le tarif de la nouvelle date et du nouveau groupe. Les lignes déjà là gardent leur prix.
+  const tarifEnfant = (l) => tarifEnfantCatalogue(l, quandService(apres.date_service, pb));
   for (const doc of documents) {
     let suite = doc.contenu;
     if (mode) suite = contenuAvecSurPlace(suite, r, mode.surPlace) || suite;
-    if (dateChangee || personnesChangees) suite = contenuAvecReservation(suite, r, avant, apres, { tarifEnfant: tarifEnfantCatalogue }).contenu || suite;
+    if (dateChangee || personnesChangees) suite = contenuAvecReservation(suite, r, avant, apres, { tarifEnfant }).contenu || suite;
     if (personnesChangees) {
       const langue = suite.langue === "en" ? "en" : "";
-      const e = contenuAvecEnfants(suite, r, avant, apres, { tarifEnfant: tarifEnfantCatalogue, uid, langue, decrire: (l) => descriptionService(l, langue || "fr") });
+      const e = contenuAvecEnfants(suite, r, avant, apres, { tarifEnfant, uid, langue, decrire: (l) => descriptionService(l, langue || "fr") });
       if (e.contenu) suite = e.contenu;
       if (e.ajoutee) (out.ajoutees.push(e.ajoutee), (out.enfantAjoute = true));
       if (e.raison && doc.type !== "devis" && !out.raisonEnfant) out.raisonEnfant = e.raison;
     }
     if (service) {
-      const s = contenuAvecService(suite, r, service, optionsService(apres.personnes));
+      const s = contenuAvecService(suite, r, service, optionsService(apres.personnes, apres.date_service));
       suite = s.contenu || suite;
       if (s.reste.length) out.restes.set(doc, s.reste);
       // Options ajoutées ou retirées (26.11.2026) : les mêmes identifiants sur la facture et le devis, comptés une fois.
@@ -281,7 +288,7 @@ function apercuPrix(r, montant) {
   const taxi = cx.modeTaxi();
   const docs = cx.db.documents.filter((x) => x.dossier_id === r.dossier_id && (taxi ? x.type === "facture" : ["facture", "facture_locale", "devis"].includes(x.type)));
   if (!docs.length) return null;
-  const options = optionsService(r.personnes, cx);
+  const options = optionsService(r.personnes, r.date_service, cx);
   const suites = docs.map((doc) => ({ doc, ...suitePrixDocument(doc, r, montant, { taxi, options }) }));
   const factures = suites.filter((x) => x.doc.type !== "devis");
   const principale = factures.find((x) => x.contenu) || factures[0] || null;
@@ -313,7 +320,7 @@ async function suivreCourseTaxi(r, valeurs, retirer, resultat, service = {}) {
   if (retirer) resultat.changements = documentsSansService(documents, r);
   else for (const doc of documents) {
     let suite = contenuCourse(doc.contenu, { ...r, ...valeurs }) || doc.contenu;
-    if (Object.keys(sansPrix).length) suite = contenuAvecService(suite, r, sansPrix, optionsService(valeurs.personnes)).contenu || suite;
+    if (Object.keys(sansPrix).length) suite = contenuAvecService(suite, r, sansPrix, optionsService(valeurs.personnes, valeurs.date_service)).contenu || suite;
     if (suite !== doc.contenu) resultat.changements.push({ doc, suite });
   }
   return resultat;

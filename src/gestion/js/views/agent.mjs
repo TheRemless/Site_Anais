@@ -55,6 +55,7 @@ import { explication } from "./whatsapp-explication.mjs";
 import { chargerPastille, pastilleVue, dansPastille } from "../agent-envois.mjs";
 import { NOUVELLE, estEvenementItem, envoiDe, envoiEnCours, lancerEnvoi, suivreEnvoi, oublierEnvoi, memoire, renommerMemoire, lireBrouillon, garderBrouillon, clesDuFil, signatureCarte, placerEnfants, etatReponse, fusionnerFil } from "../agent-envois.mjs";
 import { voitEquipe, CLE_FILTRE_EQUIPE, filtreLu, conversationsFiltrees, aMoi, prenomEquipe, proprietaireAffichee, auteurAffiche, reponseEnCours } from "../agent-equipe-calc.mjs";
+import { tousLesPrix, tousLesNets } from "../prix-calc.mjs";
 // Le nom du champ d'une carte « Modification » (22.11.2026 : sièges par type, bagages, remarque du voucher, note interne).
 const LIBELLES_MODIF = { vol: N_("Numéro de vol"), sieges: N_("Sièges enfant"), sieges_bebe: N_("Sièges bébé"), sans_siege: N_("Aucun siège enfant ni bébé"), bagages: N_("Bagages"), drop_off: N_("Dépose"), remarque_voucher: N_("Remarque sur le voucher"), note_interne: N_("Note interne"), remarque: N_("Note interne"), option: N_("Option") };
 
@@ -2377,7 +2378,8 @@ const remarquesCarte = (s) => {
       const n = Number(v);
       if (n > 0) set.add(n);
     };
-    for (const p of etat.brut.prestations || []) if (p.entite_id === ent) ajouter(ventes, p.prix_vente);
+    // Les prix des périodes et des paliers sont aussi des prix de vente ; leurs nets ne partent pas non plus (prix-calc.mjs).
+    for (const p of etat.brut.prestations || []) if (p.entite_id === ent) for (const v of tousLesPrix(p)) ajouter(ventes, v);
     for (const t of etat.brut.trajets || []) if (t.entite_id === ent) for (const k of ["prix_adulte", "prix_enfant"]) ajouter(ventes, t[k]);
     for (const c of fil.cartes) {
       const d = c.donnees || {};
@@ -2393,7 +2395,7 @@ const remarquesCarte = (s) => {
     if (!(permissionsDe(ent) || []).includes("partenaires.nets")) return { ventes, nets: null };
     const nets = new Set(dossierId ? netsDuDossier(dossierId) : []);
     const services = new Set([...(etat.brut.prestations || []), ...(etat.brut.trajets || [])].filter((x) => x.entite_id === ent).map((x) => x.id));
-    for (const n of etat.brut.prestations_nets || []) if (services.has(n.prestation_id)) for (const k of ["net", "net_enfant"]) ajouter(nets, n[k]);
+    for (const n of etat.brut.prestations_nets || []) if (services.has(n.prestation_id)) for (const x of tousLesNets(n)) ajouter(nets, x.montant);
     for (const n of etat.brut.trajets_nets || []) if (services.has(n.trajet_id)) for (const k of ["net_adulte", "net_enfant"]) ajouter(nets, n[k]);
     return { ventes, nets };
   }

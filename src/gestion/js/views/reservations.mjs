@@ -19,6 +19,8 @@ import { commissionDuPartenaire } from "../demarrage-calc.mjs";
 import { STATUTS_RESERVATION, statutReservation, reservationsDepuisDocument, rattachementsDepuisDocument, rolesDuService, variablesMessage, personnesTexte, dateTexte, typeVoucher, champsVoucherDe, bebesDemandes, TITRES_VOUCHER, datesDepuisReservations, descriptionService, ecartReservation, contenuSansReservation, contenuAvecSurPlace, contenuAvecReservation, contenuAvecServiceDuplique, hotelEtChambre, attenduDepuisFacture, modeParDefaut, commissionPrevue as commissionPrevue_, lieuParDefaut, notePasseport, alerteAvantVeille, dateFinService, locationEnCours, cleMessageReservation, langueClient, optionsDuService, texteOptionService } from "../operations-calc.mjs";
 import { personnesSelonDossier, personnesPourService } from "../dossier-gestes-calc.mjs";
 import { venteDuTarif } from "../demande-base.mjs";
+import { tarifAu, aDesVariantes } from "../prix-calc.mjs";
+import { agesDuTarif, texteAges, mentionDuJour, aDesPeriodes } from "../tarif-infos-calc.mjs";
 import { demanderArbitrage } from "./conflit.mjs";
 import { CONTENU_DEFAUT, messagesDefautPour } from "../defauts.mjs";
 import { vide, barreFiltres, lienDossier } from "./commun.mjs";
@@ -532,7 +534,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   let majCompris = () => {};
   // Les options du service (26.11.2026) : leur prix se change ici, comme celui du service ; « Vendu au client » suit.
   // Taxi : la course suit sa propre facture (suivreCourseTaxi), sans options à modifier ici.
-  const blocOptions = modeExcursions() && !modeTaxi() && (peut("finances.voir") || (Array.isArray(r.options_ajout) && r.options_ajout.length)) ? blocOptionsReservation(r, { vente, personnes: () => ({ adultes: num(adultes.value) || 0, enfants: num(enfants.value) || 0 }), devise: reglages().devise || "THB" }) : null;
+  const blocOptions = modeExcursions() && !modeTaxi() && (peut("finances.voir") || (Array.isArray(r.options_ajout) && r.options_ajout.length)) ? blocOptionsReservation(r, { vente, personnes: () => ({ adultes: num(adultes.value) || 0, enfants: num(enfants.value) || 0 }), date: () => date.value, devise: reglages().devise || "THB" }) : null;
   // Tarif du catalogue (16.11.2026) : la prestation ou le trajet d'où vient le service. Il suit le partenaire : un tarif d'un autre partenaire ne
   // reste pas attaché au service (son voucher, sa facture et sa commission seraient ceux de l'autre). Choisir un tarif reprend son nom et son prix,
   // sauf ce qu'on a tapé soi-même ici.
@@ -550,6 +552,10 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   let tarifTouche = false;
   libelle.addEventListener("input", () => (libelleSaisi = true));
   vente.addEventListener("input", () => (venteSaisie = true));
+  // Le prix d'un tarif est celui de la date du service et du groupe (périodes et paliers, prix-calc.mjs).
+  const nbDe = (c) => nb(c.value) || 0;
+  const quandSaisi = () => ({ date: date.value, personnes: nbDe(adultes) + nbDe(enfants) || null });
+  const prestationChoisie = () => (tarif.value.startsWith("p:") ? etat.db.prestations.find((x) => x.id === tarif.value.slice(2)) || null : null);
   const remplirTarifs = () => {
     const pid = partenaire.value || null;
     const avant = tarif.options.length ? tarif.value : valeurTarifInitiale;
@@ -558,7 +564,10 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     // Les frais réglés sur place par le client ne sont pas des services : ils restent des notes de la facture.
     // Une option (migration 130) n'est pas un tarif du service : elle se choisit dans « Options ».
     const liste = etat.db.prestations.filter((x) => (x.partenaire_id || null) === pid && !estPrestationOption(x) && ((!x.sur_place && x.actif !== false) || x.id === r.prestation_id)).sort((a, b) => a.libelle.localeCompare(b.libelle));
-    for (const x of liste) options.push(h("option", { value: `p:${x.id}` }, x.prix_vente === null || x.prix_vente === undefined ? x.libelle : `${x.libelle} · ${prix(x.prix_vente)}${x.unite ? ` ${libelleUnite(x.unite)}` : ""}`));
+    for (const x of liste) {
+      const p = tarifAu(x, quandSaisi()).prix_vente;
+      options.push(h("option", { value: `p:${x.id}` }, p === null || p === undefined ? x.libelle : `${x.libelle} · ${prix(p)}${x.unite ? ` ${libelleUnite(x.unite)}` : ""}`));
+    }
     tarif.replaceChildren(...options);
     tarif.value = options.some((o) => o.value === avant) ? avant : "";
   };
@@ -569,8 +578,21 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
       choisi && (choisi.prix_vente === null || choisi.prix_vente === undefined) ? tr("Ce tarif n'a pas de prix de vente : indiquez le montant vendu au client.")
       : !tarif.value && ancien && (partenaire.value || null) !== (ancien || null) ? tr("Le tarif d'avant est celui de {ancien} : choisissez un tarif de ce partenaire, ou gardez « Hors catalogue ».", { ancien: nomPartenaire(ancien) || tr("sans partenaire") })
       : !tarif.value ? tr("Service hors catalogue : son nom et son prix sont ceux saisis ici.")
-      : "";
+      // Un trajet n'a ni période ni âge à dire ici.
+      : !choisi ? ""
+      : [
+          aDesPeriodes(choisi) && !date.value ? tr("Ce tarif change avec la saison : indiquez la date du service pour son prix.") : mentionDuJour(choisi, quandSaisi()) ? tr("Prix : {mention}.", { mention: mentionDuJour(choisi, quandSaisi()) }) : "",
+          texteAges(agesDuTarif(choisi, partenaireDe(choisi.partenaire_id))) ? `${texteAges(agesDuTarif(choisi, partenaireDe(choisi.partenaire_id)))}.` : "",
+        ].filter(Boolean).join(" ");
     aideTarif.hidden = !aideTarif.textContent;
+  };
+  const poserPrixTarif = (choisi) => {
+    // Une location « par jour » se compte en jours, pas en personnes.
+    const quantite = choisi.unite === "day" ? Math.max(1, Number((r.details || {}).jours) || 1) : quantiteParDefaut(choisi.unite, { adultes: nbDe(adultes), enfants: nbDe(enfants) });
+    const p = tarifAu(choisi, quandSaisi()).prix_vente;
+    if (p === null || p === undefined) return;
+    vente.value = String(Math.round((Number(p) * quantite + (blocOptions ? blocOptions.somme() : 0)) * 100) / 100);
+    majCompris();
   };
   tarif.addEventListener("change", () => {
     tarifTouche = true;
@@ -578,9 +600,8 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     if (choisi) {
       if (!libelleSaisi) libelle.value = nomTarif(choisi);
       // Une location « par jour » se compte en jours, pas en personnes.
-      const quantite = choisi.unite === "day" ? Math.max(1, Number((r.details || {}).jours) || 1) : quantiteParDefaut(choisi.unite, { adultes: nb(adultes.value) || 0, enfants: nb(enfants.value) || 0 });
       // « Vendu au client » compte le service et ses options (relecture de la PR 359) : le nouveau tarif, plus les options gardées.
-      if ((!venteSaisie || !peut("partenaires.prix")) && choisi.prix_vente !== null && choisi.prix_vente !== undefined) (vente.value = String(Math.round((Number(choisi.prix_vente) * quantite + (blocOptions ? blocOptions.somme() : 0)) * 100) / 100)), majCompris();
+      if (!venteSaisie || !peut("partenaires.prix")) poserPrixTarif(choisi);
       proposerCommission();
     }
     if (blocOptions) blocOptions.tarif(choisi ? choisi.id : null);
@@ -662,11 +683,67 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     if (!vente.disabled || liee) return;
     const prestation = tarif.value.startsWith("p:") ? etat.db.prestations.find((x) => x.id === tarif.value.slice(2)) || null : null;
     const trajet = tarif.value.startsWith("t:") ? etat.db.trajets.find((x) => x.id === tarif.value.slice(2)) || null : null;
-    const v = venteDuTarif({ prestation, trajet, adultes: nb(adultes.value) || 0, enfants: nb(enfants.value) || 0, jours: details().jours, prestations: etat.db.prestations });
+    const v = venteDuTarif({ prestation, trajet, adultes: nb(adultes.value) || 0, enfants: nb(enfants.value) || 0, jours: details().jours, prestations: etat.db.prestations, date: date.value });
     if (v !== null) (vente.value = String(v)), majCompris();
   };
   for (const x of [adultes, enfants]) x.addEventListener("input", venteSelonPersonnes);
   tarif.addEventListener("change", venteSelonPersonnes);
+  // Une date ou un groupe qui changent de période ou de palier. Une nouvelle réservation suit tant que « Vendu au client » est resté le prix
+  // du catalogue ; un montant convenu ou tapé, et une réservation déjà enregistrée, ne changent jamais tout seuls : on le propose.
+  const avisPrix = h("div", { class: "bandeau-info avis-prix", role: "status", hidden: true });
+  const sommeOptions = () => (blocOptions ? blocOptions.somme() : 0);
+  const rond = (v) => (v === null || v === undefined ? null : Math.round((v + sommeOptions()) * 100) / 100);
+  // Les deux façons dont le champ se remplit d'après le tarif : au choix du tarif (prix × quantité) et selon les personnes (prix enfant compris).
+  const auCatalogue = (choisi, e) => {
+    const unite = tarifAu(choisi, { date: e.date, personnes: e.adultes + e.enfants || null }).prix_vente;
+    const quantite = choisi.unite === "day" ? Math.max(1, Number((r.details || {}).jours) || 1) : quantiteParDefaut(choisi.unite, e);
+    const complet = venteDuTarif({ prestation: choisi, adultes: e.adultes, enfants: e.enfants, jours: (r.details || {}).jours, prestations: etat.db.prestations, date: e.date });
+    return { simple: rond(unite === null || unite === undefined ? null : Number(unite) * quantite), complet: rond(complet) };
+  };
+  const etatSaisi = () => ({ date: date.value, adultes: nb(adultes.value) || 0, enfants: nb(enfants.value) || 0 });
+  let etatVu = { date: r.date_service || "", adultes: Number(p.adultes ?? 1) || 0, enfants: Number(p.enfants) || 0 };
+  tarif.addEventListener("change", () => ((etatVu = etatSaisi()), (avisPrix.hidden = true)));
+  const suivrePeriode = () => {
+    const choisi = prestationChoisie();
+    remplirTarifs();
+    majAideTarif();
+    avisPrix.hidden = true;
+    const avantEtat = etatVu;
+    etatVu = etatSaisi();
+    if (!choisi || !aDesVariantes(choisi)) return;
+    // Prix figé : `venteSelonPersonnes` le calcule déjà ; la date d'une nouvelle réservation le recalcule aussi.
+    if (vente.disabled) {
+      if (!r.id) venteSelonPersonnes();
+      if (!r.id || !peut("finances.voir")) return proposerCommission();
+    }
+    if (!peut("finances.voir")) return;
+    const avant = auCatalogue(choisi, avantEtat);
+    const maintenant = auCatalogue(choisi, etatVu);
+    const lu = argent(vente.value);
+    if (!r.id && !vente.disabled) {
+      const suivi = lu === null || lu === avant.simple ? maintenant.simple : lu === avant.complet ? maintenant.complet : null;
+      if (suivi !== null) return (vente.value = String(suivi)), majCompris(), proposerCommission();
+    }
+    const total = maintenant.complet;
+    // Le même prix qu'à l'ouverture (même période, même palier) : rien à dire.
+    const ouverture = (r.prestation_id || null) === choisi.id ? auCatalogue(choisi, { date: r.date_service || "", adultes: Number(p.adultes) || 0, enfants: Number(p.enfants) || 0 }) : null;
+    if (total === null || total === lu || maintenant.simple === lu || (r.id && ouverture && ouverture.complet === total)) return;
+    const mention = mentionDuJour(choisi, quandSaisi());
+    avisPrix.replaceChildren(
+      h("p", null, mention ? tr("Au catalogue, ce service vaut maintenant {montant} ({mention}). Le montant vendu ne change pas tout seul.", { montant: prix(total), mention }) : tr("Au catalogue, ce service vaut maintenant {montant}, au prix habituel. Le montant vendu ne change pas tout seul.", { montant: prix(total) })),
+      vente.disabled ? h("p", { class: "aide" }, tr("Prix du catalogue : votre rôle ne permet pas de le changer.")) : h("button", { class: "secondaire", type: "button", onclick: () => {
+        vente.value = String(total);
+        vente.dispatchEvent(new Event("input", { bubbles: true }));
+        majCompris();
+        proposerCommission();
+        avisPrix.hidden = true;
+      } }, tr("Vendre à {montant}", { montant: prix(total) }))
+    );
+    avisPrix.hidden = false;
+  };
+  // Les options proposées suivent d'abord : « Vendu au client » les compte dans le calcul qui suit.
+  date.addEventListener("change", () => (blocOptions && blocOptions.redater(), suivrePeriode()));
+  for (const x of [adultes, enfants]) x.addEventListener("input", suivrePeriode);
   const champTarif = champ(tr("Tarif du catalogue"), tarif);
   champTarif.append(aideTarif);
   for (const x of [vente, adultes, enfants, netPrevu]) x.addEventListener("input", proposerCommission);
@@ -722,7 +799,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   if (blocOptions) partenaire.addEventListener("change", () => blocOptions.partenaire(partenaire.value || null));
   // Une option par personne suit le nombre de personnes (sauf une quantité tapée dans le bloc).
   // Sur `change` : effacer « Adultes » pour retaper ne fait pas passer par un « 1 » intermédiaire.
-  if (blocOptions) for (const x of [adultes, enfants]) x.addEventListener("change", () => blocOptions.personnes());
+  if (blocOptions) for (const x of [adultes, enfants]) x.addEventListener("change", () => (blocOptions.personnes(), blocOptions.redater()));
   lieu.addEventListener("change", () => zonesPickup.rafraichir());
   const zoneGardee = () => (zonesPickup.valeur() ? { pickup_zone: zonesPickup.valeur() } : {});
   // Le bloc Voucher ne montre que les champs du modèle de cette prestation.
@@ -960,6 +1037,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     blocRetour,
     // Une location se compte en jours : ni adultes ni enfants à demander (les nombres déjà saisis sont conservés). Les bébés se demandent sur les billets de bateau, et partout dès qu'un bébé est noté.
     h("div", { class: "grille-form compacte" }, type === "location" ? null : champ(tr("Adultes"), adultes), type === "location" ? null : champ(tr("Enfants"), enfants), bebesDemandes(type, { trajet: !!r.trajet_id, bebes: p.bebes }) ? champ(tr("Bébés"), bebes) : null, peut("finances.voir") ? champ(tr("Vendu au client"), vente) : null),
+    avisPrix,
     blocOptions ? blocOptions.noeud : null,
     h("div", { class: "champ champ-mode" }, h("span", { class: "etiquette" }, tr("Règlement")), surPlace, h("p", { class: "aide" }, tr("« Sur place » : le client paie le prestataire, qui reverse une commission. Rien à verser au prestataire ni à encaisser."))),
     nets ? blocNets : null,

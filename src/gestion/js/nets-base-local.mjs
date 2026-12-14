@@ -5,6 +5,7 @@
 import { deviseDuDossier } from "./devise-paiements-calc.mjs";
 import { commissionPrevue } from "./operations-calc.mjs";
 import { quantiteParDefaut } from "./partenaires-calc.mjs";
+import { netAu, saisonsDe, saisonApplicable } from "./prix-calc.mjs";
 
 // `Number(x)` de la base (nombre_json) : un nombre, ou un texte qui en est un, sinon null.
 export function nombre(v) {
@@ -20,7 +21,7 @@ const ligneEnfant = (l) => /(enfant|child)/i.test(String(l.intro || "")) || /,\s
 
 // Net du catalogue pour une ligne : trajet (net adulte ou enfant), sinon prestation (net, ou net enfant s'il existe pour une ligne enfant).
 // Un frais réglé sur place par le client n'a pas de net chez nous. Seul le catalogue de l'entreprise `entite` compte (migration 241).
-function netCatalogue(l, db, enfant, entite) {
+function netCatalogue(l, db, enfant, entite, quand) {
   if (l.trajet_id) {
     const t = (db.trajets || []).find((x) => x.id === l.trajet_id && x.entite_id === entite);
     const n = (db.trajets_nets || []).find((x) => x.trajet_id === l.trajet_id);
@@ -29,8 +30,10 @@ function netCatalogue(l, db, enfant, entite) {
   }
   if (l.prestation_id) {
     const p = (db.prestations || []).find((x) => x.id === l.prestation_id && x.entite_id === entite);
-    const n = (db.prestations_nets || []).find((x) => x.prestation_id === l.prestation_id);
-    if (!p || p.sur_place || !n) return null;
+    const brut = (db.prestations_nets || []).find((x) => x.prestation_id === l.prestation_id);
+    if (!p || p.sur_place || !brut) return null;
+    // Le net de la période et du palier (migration 350).
+    const n = netAu(p, brut, quand);
     return enfant ? nombre(n.net_enfant) ?? nombre(n.net) : nombre(n.net);
   }
   return null;
@@ -45,6 +48,9 @@ export function netReservationCalcule(r, db) {
   const p = r.personnes || {};
   const a = nombre(p.adultes) || 0;
   const e = nombre(p.enfants) || 0;
+  // Le groupe qui choisit un palier, et la date qui choisit une période : celle de la ligne, sinon celle du service.
+  const groupe = a + e || null;
+  const jour = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(String(d || "")) ? d : r.date_service || "");
   const ids = [...new Set([r.ligne_id || null, ...(Array.isArray(r.details && r.details.lignes_ids) ? r.details.lignes_ids : [])].filter(Boolean))];
   let trouve = false;
   if (ids.length) {
@@ -56,7 +62,7 @@ export function netReservationCalcule(r, db) {
         trouve = true;
         const q = nombre(l.qte) ?? 1;
         const brut = nombre(l.unite) !== null && nombre(l.qte) !== null ? nombre(l.unite) * nombre(l.qte) : nombre(l.montant);
-        const ln = nombre(l.net) ?? netCatalogue(l, db, ligneEnfant(l), r.entite_id);
+        const ln = nombre(l.net) ?? netCatalogue(l, db, ligneEnfant(l), r.entite_id, { date: jour(l.date_service), personnes: groupe });
         if (ln !== null) net = (net || 0) + arr(ln * q);
         else if ((brut || 0) > 0) complet = false;
       }
@@ -80,15 +86,16 @@ export function netReservationCalcule(r, db) {
   if (r.prestation_id) {
     const x = (db.prestations || []).find((y) => y.id === r.prestation_id && y.entite_id === r.entite_id);
     if (!x || x.sur_place) return { net: null, complet: false };
-    const pn = (db.prestations_nets || []).find((y) => y.prestation_id === x.id) || {};
+    const quand = { date: r.date_service || "", personnes: groupe };
+    const pn = netAu(x, (db.prestations_nets || []).find((y) => y.prestation_id === x.id) || null, quand) || {};
     const jours = nombre(r.details && r.details.jours);
     const q = x.unite === "day" ? Math.max(1, jours || 1) : quantiteParDefaut(x.unite, { adultes: a, enfants: e });
     if (nombre(pn.net) === null) return { net: null, complet: false };
     // Les options d'un service sans ligne de facture (details.options, migration 130) : leur net compte aussi, pour leur quantité.
     let net = arr(nombre(pn.net) * q);
     for (const o of Array.isArray(r.details && r.details.options) ? r.details.options : []) {
-      const on = (db.prestations_nets || []).find((y) => y.prestation_id === o.prestation_id) || {};
       const op = (db.prestations || []).find((y) => y.id === o.prestation_id && y.entite_id === r.entite_id);
+      const on = netAu(op, (db.prestations_nets || []).find((y) => y.prestation_id === o.prestation_id) || null, quand) || {};
       if (!op || op.sur_place || nombre(on.net) === null) return { net: null, complet: false };
       net = arr(net + nombre(on.net) * (nombre(o.qte) || 1));
     }
@@ -143,10 +150,16 @@ const differe = (x, y) => stable(x) !== stable(y);
 
 // Ce que fait le déclencheur remplir_nets après une écriture de réservation (`avant` : null pour une création). null : rien à recalculer ;
 // sinon { suivreNet } (faux quand seuls le prix vendu, le mode ou le partenaire changent : le net calculé reste celui de la vente).
-export function suiviDeclencheur(avant, apres) {
+// `db.prestations` : la date seule ne recalcule que si elle change de période de prix (migration 350).
+export function suiviDeclencheur(avant, apres, db = {}) {
   if (!avant) return { suivreNet: true };
   const d = (r) => r.details || {};
-  const net = ["prestation_id", "trajet_id", "personnes", "ligne_id", "statut"].some((k) => differe(avant[k], apres[k])) || differe(d(avant).jours, d(apres).jours) || differe(d(avant).lignes_ids, d(apres).lignes_ids) || differe(d(avant).options, d(apres).options);
+  const periode = () => {
+    if ((avant.date_service || null) === (apres.date_service || null)) return false;
+    const ids = new Set([apres.prestation_id, ...(Array.isArray(d(apres).options) ? d(apres).options : []).map((o) => o && o.prestation_id)].filter(Boolean));
+    return (db.prestations || []).some((p) => ids.has(p.id) && (!apres.entite_id || p.entite_id === apres.entite_id) && ((saisonApplicable(saisonsDe(p), avant.date_service || "") || {}).id || null) !== ((saisonApplicable(saisonsDe(p), apres.date_service || "") || {}).id || null));
+  };
+  const net = periode() || ["prestation_id", "trajet_id", "personnes", "ligne_id", "statut"].some((k) => differe(avant[k], apres[k])) || differe(d(avant).jours, d(apres).jours) || differe(d(avant).lignes_ids, d(apres).lignes_ids) || differe(d(avant).options, d(apres).options);
   const autre = ["partenaire_id", "paye_sur_place", "montant_vente"].some((k) => differe(k === "paye_sur_place" ? !!avant[k] : avant[k], k === "paye_sur_place" ? !!apres[k] : apres[k]));
   return net || autre ? { suivreNet: net } : null;
 }

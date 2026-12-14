@@ -648,3 +648,33 @@ span.cf-voisin { opacity: 0.35; }
 .lst-fiche section > .lst-ch { max-width: 360px; margin: 0 0 8px; }
 .genres-retenu { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .genres-retenu .lien { margin: 0; }
+
+/* Prix par saison et paliers de groupe d'un tarif (views/tarif-periodes.mjs), et champs des fiches (views/champs-fiches.mjs). */
+.tp-liste { display: grid; gap: 8px; margin-bottom: 12px; }
+.tp-periode { border: 1px solid var(--bord); border-radius: var(--rayon-carte); background: var(--surface); }
+.tp-periode > summary { display: flex; align-items: center; gap: 8px; min-height: var(--cible); padding: 8px 12px; cursor: pointer; }
+.tp-resume { display: grid; gap: 4px; min-width: 0; }
+.tp-resume small { color: var(--texte-2); font-size: var(--texte-xs); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.tp-corps { padding: 4px 12px 12px; border-top: 1px solid var(--bord); }
+.tp-grille { display: grid; gap: 0 12px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+.tp-paliers { display: grid; gap: 8px; margin: 0 0 12px; justify-items: start; }
+.tp-palier { display: grid; gap: 0 12px; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); align-items: end; justify-self: stretch; padding: 12px 12px 0; border: 1px solid var(--bord); border-radius: var(--rayon-carte); }
+.tp-palier > .champ { align-self: start; }
+.tp-retirer { justify-self: end; align-self: start; margin-top: 24px; }
+.tp-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.tp-actions select { width: auto; max-width: 100%; }
+.tp-avis { list-style: none; display: grid; gap: 4px; margin: 0 0 12px; padding: 8px 12px; background: #fff4d6; border: 1px solid #e8d49a; border-radius: var(--rayon); color: #5a4300; font-size: var(--texte-s); }
+.tp-essai { margin: 0 0 12px; border-top: 1px solid var(--bord); }
+.tp-essai > summary { min-height: var(--cible); display: flex; align-items: center; cursor: pointer; font-weight: 600; font-size: var(--texte-s); }
+.tp-essai-resultat { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 8px; font-variant-numeric: tabular-nums; }
+.tp-essai-resultat strong { font-size: var(--texte-l, 1.125rem); }
+.avis-prix p { margin: 0 0 8px; }
+.avis-prix { margin-bottom: 16px; }
+.cf-liste { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.cf-ligne { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 8px 12px; border: 1px solid var(--bord); border-radius: var(--rayon-carte); }
+.cf-ligne.masque { background: var(--surface-2); }
+.cf-ordre { display: flex; flex-direction: column; gap: 4px; }
+.cf-ordre button { min-width: var(--cible); padding: 0; }
+.cf-corps { display: grid; gap: 4px; min-width: 0; }
+.cf-pied { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; }
+.cf-pied .aide { margin: 0; }

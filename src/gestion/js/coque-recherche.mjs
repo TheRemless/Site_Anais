@@ -92,7 +92,7 @@ function chercher(q, { tousEcrans, siteVisible }) {
       .slice(0, 5)
       .forEach((p) => out.push({ groupe: tr("Partenaires"), icone: "partenaires", titre: p.nom, detail: [p.role || p.categorie, (p.contact || {}).zone].filter(Boolean).join(" · "), href: `#/partenaire/${p.id}` }));
     etat.db.prestations
-      .filter((x) => x.actif !== false && correspond(sansAccents(`${x.libelle} ${x.groupe} ${nomPartenaire(x.partenaire_id)}`)))
+      .filter((x) => x.actif !== false && correspond(sansAccents(`${x.libelle} ${x.groupe} ${nomPartenaire(x.partenaire_id)} ${Object.values((x.details || {}).champs || {}).filter((v) => typeof v !== "boolean").join(" ")}`)))
       .slice(0, 6)
       .forEach((x) => out.push({ groupe: tr("Tarifs"), icone: "tarifs", titre: x.libelle, detail: [nomPartenaire(x.partenaire_id), x.groupe].filter(Boolean).join(" · "), droite: x.prix_vente != null ? formatMontant(x.prix_vente) : "", href: `#/tarifs?famille=${x.famille}&q=${encodeURIComponent(x.libelle)}` }));
     const paires = new Map();

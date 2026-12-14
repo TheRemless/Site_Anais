@@ -3,6 +3,7 @@
 import { N_, tr, langueActive } from "./i18n.mjs";
 import { contexteHistorique, numeroLocal } from "./defauts-organisation.mjs";
 import { montantDuContexte } from "./pays.mjs";
+import { tarifAu, netAu } from "./prix-calc.mjs";
 
 // Contexte de l'organisation (indicatif et pays des numéros locaux de partenaires, locale des montants) : donné par contexte-org.mjs au
 // chargement de l'écran. Sans lui (tests, outils), le repli historique de defauts-organisation.mjs.
@@ -376,8 +377,13 @@ export function noteSurPlace(x, langue = "", devise = "THB") {
 const valeur = (v) => (v !== null && v !== undefined && v !== "" ? Number(v) : null);
 export const netDeLigne = (x, net) => (!net ? null : x && x.enfant_de ? valeur(net.net_enfant) : valeur(net.net));
 
-export function ligneDepuisPrestation(x, net, { langue = "", date = "", qte = 1, devise = "THB", uid = nouvelId } = {}) {
+// La date du service et le nombre de personnes choisissent la période et le palier (prix-calc.mjs). Sans `personnes`, un tarif par personne
+// prend sa quantité.
+export function ligneDepuisPrestation(tarif, netTarif, { langue = "", date = "", qte = 1, devise = "THB", uid = nouvelId, personnes = null } = {}) {
   const en = langue === "en";
+  const quand = { date, personnes: personnes ?? (tarif.unite === "pp" ? Number(qte) || null : null) };
+  const net = netAu(tarif, netTarif, quand);
+  const x = tarifAu(tarif, quand);
   const base = { id: uid(), intro: "", puces: [], unite: null, qte: null, montant: null, pct: null, prestation_id: x.id, partenaire_id: x.partenaire_id || null, date_service: date || null };
   if (x.sur_place) return { ...base, kind: "texte", libelle: noteSurPlace(x, langue, devise), sur_place: true };
   // En anglais : le libellé anglais de la prestation, sinon le libellé nettoyé et traduit pour le client.
@@ -412,7 +418,7 @@ export function ligneOption(o, parent, net, { langue = "", personnes = null, pri
   const p = personnes || parent.personnes || {};
   const nbPers = Math.max(0, Math.floor(Number(p.adultes) || 0)) + Math.max(0, Math.floor(Number(p.enfants) || 0));
   const qte = Number(qteVoulue) > 0 ? Math.round(Number(qteVoulue)) : ["pp", "ad"].includes(o.unite) ? Math.max(1, nbPers || Number(parent.qte) || 1) : 1;
-  const l = ligneDepuisPrestation(o, net, { langue, date: parent.date_service || "", qte, uid });
+  const l = ligneDepuisPrestation(o, net, { langue, date: parent.date_service || "", qte, uid, personnes: nbPers || null });
   const out = { ...l, option_de: parent.id, partenaire_id: parent.partenaire_id || o.partenaire_id || null, ...(parent.paye_sur_place !== undefined ? { paye_sur_place: !!parent.paye_sur_place } : {}) };
   if (unitaire !== null && unitaire !== undefined && unitaire !== "" && Number.isFinite(Number(unitaire))) {
     Object.assign(out, { unite: Math.round(Number(unitaire) * 100) / 100, montant: null });

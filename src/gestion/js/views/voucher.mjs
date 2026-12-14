@@ -17,6 +17,7 @@ import { motsDe } from "../voucher-mots.mjs";
 import { sansAccents } from "../partenaires-calc.mjs";
 import { heureAutour } from "../message-voucher-calc.mjs";
 import { prestationEnfant } from "../demande-base.mjs";
+import { tarifAu } from "../prix-calc.mjs";
 import { renderBookingConfirmation, ajusterHorsEcran } from "./voucher-taxi.mjs";
 import { renderBookingSecret } from "./voucher-secret.mjs";
 import { pickupEnviron, deviseDe } from "../documents-reglages-calc.mjs";
@@ -399,8 +400,10 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
   const remarquesPaiement = remarquePaiementImprimee(dt.remarques_paiement || "", pay, r.montant_vente);
   // Prix par personne : seulement s'il n'y a qu'un tarif connu (audit n° 27), jamais une moyenne.
   // Tarif enfant : celui de la prestation (prix enfant) ou une ancienne prestation enfant séparée, cherchée sur la prestation de la base.
-  const tarifEnfant = en_ > 0 && p && ["pp", "ad"].includes(p.unite) ? prestationEnfant(pLive && pLive.unite === p.unite ? pLive : p, etat.db.prestations) : null;
-  const prixPersonne = prixParPersonneVoucher({ prestation: p, montant: r.montant_vente, adultes: a, enfants: en_, tarifEnfant });
+  // Les prix comparés sont ceux de la date du service et du groupe (périodes et paliers).
+  const quandVoucher = { date: r.date_service || "", personnes: a + en_ || null };
+  const tarifEnfant = en_ > 0 && p && ["pp", "ad"].includes(p.unite) ? prestationEnfant(pLive && pLive.unite === p.unite ? pLive : p, etat.db.prestations, quandVoucher) : null;
+  const prixPersonne = prixParPersonneVoucher({ prestation: tarifAu(p, quandVoucher), montant: r.montant_vente, adultes: a, enfants: en_, tarifEnfant });
   const nb = (n) => String(Number(n) || 0);
   // Aucune personne connue (un bateau, un véhicule ou un groupe facturé à la pièce) : les cases restent à remplir, pas de « 0 » ni de nombre inventé.
   const sansPersonnes = a + en_ + (Number(pers.bebes) || 0) === 0;

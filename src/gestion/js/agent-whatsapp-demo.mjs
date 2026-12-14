@@ -2,6 +2,7 @@
 // (agent-whatsapp-lecture.mjs, le même fichier que la fonction « agent ») tournent sur les données de la démo, avec les droits de la démo
 // (store-local.mjs). Un agent simulé choisit l'outil d'après quelques mots, puis cite chaque point avec son lien, comme l'agent en service.
 import { aFaireWhatsApp, chercherConversations, lireConversation, sansAccents } from "./agent-whatsapp-lecture.mjs";
+import { tarifAu, nombrePrix } from "./prix-calc.mjs";
 
 // Une question sur la boîte : WhatsApp, une conversation, un message, ce qui attend.
 export const questionWhatsApp = (texte) => /whatsapp|conversation (?:de|d'|avec)|qui (?:m'|nous )?a [ée]crit|qu(?:i|'est-ce qui) attend|pas (?:encore )?r[ée]pondu/i.test(String(texte || ""));
@@ -190,6 +191,7 @@ export function cartesApporteurDemo({ conv, active, secret = null, taxi = null, 
   const unifie = !!(secret && taxi);
   const apporteur = fichesApporteurDemo(conv, unifie ? [active, active.id === secret.id ? taxi : secret] : [active], partenaires);
   const chez = (ent, motif) => (prestations || []).filter((p) => p.entite_id === ent.id && p.actif !== false).find((p) => motif.test(`${p.libelle} ${p.libelle_en || ""}`)) || null;
+  const duJour = (p, o) => nombrePrix(tarifAu(p, { date: o.date, personnes: o.adultes + (o.enfants || 0) }).prix_vente);
   const service = (p, ent, o) => ({
     texte: o.texte,
     offre: p ? { genre: "prestation", id: p.id } : null,
@@ -201,8 +203,8 @@ export function cartesApporteurDemo({ conv, active, secret = null, taxi = null, 
     vers: o.vers || "",
     adultes: o.adultes,
     enfants: o.enfants || 0,
-    prix: p && p.prix_vente !== null && p.prix_vente !== undefined ? Number(p.prix_vente) * (p.unite === "pp" ? o.adultes + (o.enfants || 0) : p.unite === "ad" ? o.adultes : 1) : null,
-    origine_prix: p && p.prix_vente !== null && p.prix_vente !== undefined ? "catalogue" : "a_fixer",
+    prix: p && duJour(p, o) !== null ? duJour(p, o) * (p.unite === "pp" ? o.adultes + (o.enfants || 0) : p.unite === "ad" ? o.adultes : 1) : null,
+    origine_prix: p && duJour(p, o) !== null ? "catalogue" : "a_fixer",
     remarque: o.remarque || "",
     ...(unifie ? { entite_id: ent.id, entreprise: ent.id === secret.id ? "secret" : "taxi" } : {}),
     avertissements: [],

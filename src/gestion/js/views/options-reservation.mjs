@@ -16,6 +16,7 @@ import { montrerCompris } from "./champ-montant.mjs";
 import { formatMontant } from "../calc.mjs";
 import { estLigneOption, optionsDe, libelleUnite } from "../partenaires-calc.mjs";
 import { uid } from "../defauts.mjs";
+import { tarifAu } from "../prix-calc.mjs";
 import { tr } from "../i18n.mjs";
 
 const arr = (x) => Math.round(x * 100) / 100;
@@ -35,7 +36,7 @@ export function lignesOptionsDe(r, documents = etat.db.documents) {
 }
 
 // `vente` : le champ « Vendu au client » du formulaire, qui suit le total. `personnes()` : { adultes, enfants } saisis, pour une option par personne.
-export function blocOptionsReservation(r, { vente, personnes = () => r.personnes || {}, devise = "THB" } = {}) {
+export function blocOptionsReservation(r, { vente, personnes = () => r.personnes || {}, date = () => r.date_service || "", devise = "THB" } = {}) {
   const noeud = h("div", { class: "champ options-resa", hidden: true });
   const liee = !!(r.ligne_id || (r.details && r.details.lignes_ids && r.details.lignes_ids.length));
   let initiales = [];
@@ -58,6 +59,8 @@ export function blocOptionsReservation(r, { vente, personnes = () => r.personnes
     return Math.max(1, (Number(p.adultes) || 0) + (Number(p.enfants) || 0));
   };
   const qtePour = (o) => (parPersonne(o.unite) ? nbPersonnes() : 1);
+  // Le prix unitaire d'une option à la date du service et pour le groupe (périodes et paliers).
+  const prixDuJour = (o) => tarifAu(o, { date: date(), personnes: nbPersonnes() }).prix_vente;
   // Le nombre de personnes connu en dernier : une option qui en avait autant suit un changement, les autres gardent leur quantité.
   let dernierNb = nbPersonnes();
   const modifierOption = (o, champ, valeur) => {
@@ -70,7 +73,7 @@ export function blocOptionsReservation(r, { vente, personnes = () => r.personnes
     const dispo = optionsDe(prestationId, etat.db.prestations, etat.db.partenaires).filter((o) => !etatOptions.some((x) => x.prestation_id === o.id));
     noeud.hidden = !etatOptions.length && !dispo.length;
     if (noeud.hidden) return noeud.replaceChildren();
-    const choix = h("select", { id: "r-opt-ajout", "aria-label": tr("Option à ajouter") }, dispo.map((o) => h("option", { value: o.id }, `${o.libelle} · ${vide(o.prix_vente) ? tr("prix à saisir") : `${formatMontant(o.prix_vente, devise)} ${libelleUnite(o.unite)}`}`)));
+    const choix = h("select", { id: "r-opt-ajout", "aria-label": tr("Option à ajouter") }, dispo.map((o) => h("option", { value: o.id }, `${o.libelle} · ${vide(prixDuJour(o)) ? tr("prix à saisir") : `${formatMontant(prixDuJour(o), devise)} ${libelleUnite(o.unite)}`}`)));
     // replaceChildren écrirait « null » pour une partie absente : seules les parties présentes passent.
     noeud.replaceChildren(
       ...[
@@ -81,7 +84,7 @@ export function blocOptionsReservation(r, { vente, personnes = () => r.personnes
               { class: "options-resa-liste" },
               etatOptions.map((o) => {
                 const prix = h("input", { id: `r-opt-${o.ligne_id}`, type: "text", inputmode: "decimal", value: o.unitaire, "aria-label": tr("Prix de l'option {nom}", { nom: o.nom }) });
-                prix.addEventListener("input", () => modifierOption(o, "unitaire", prix.value));
+                prix.addEventListener("input", () => ((o.prixTape = true), modifierOption(o, "unitaire", prix.value)));
                 // Reprise d'un brouillon : « Vendu au client » est repris avec lui, l'option retient seulement son prix.
                 prix.addEventListener("valeur-posee", () => (o.unitaire = prix.value));
                 const blocPrix = h("span", { class: "montant-bloc" }, prix);
@@ -106,7 +109,7 @@ export function blocOptionsReservation(r, { vente, personnes = () => r.personnes
               const o = dispo.find((x) => x.id === choix.value);
               if (!o) return;
               const avant = somme(etatOptions);
-              etatOptions = [...etatOptions, { ligne_id: uid(), prestation_id: o.id, nom: o.libelle, unite: o.unite || "", qte: qtePour(o), unitaire: vide(o.prix_vente) ? "" : String(o.prix_vente), nouvelle: true }];
+              etatOptions = [...etatOptions, { ligne_id: uid(), prestation_id: o.id, nom: o.libelle, unite: o.unite || "", qte: qtePour(o), unitaire: vide(prixDuJour(o)) ? "" : String(prixDuJour(o)), nouvelle: true }];
               majVente(avant);
               dessiner();
             } }, tr("Ajouter l'option")))
@@ -129,7 +132,7 @@ export function blocOptionsReservation(r, { vente, personnes = () => r.personnes
       if (!o) continue;
       const avant = somme(etatOptions);
       const qte = Math.max(1, Number(a.qte) || qtePour(o));
-      etatOptions.push({ ligne_id: uid(), prestation_id: o.id, nom: o.libelle, unite: o.unite || "", qte, unitaire: vide(a.prix) ? (vide(o.prix_vente) ? "" : String(o.prix_vente)) : String(arr(Number(a.prix) / qte)), nouvelle: true });
+      etatOptions.push({ ligne_id: uid(), prestation_id: o.id, nom: o.libelle, unite: o.unite || "", qte, unitaire: vide(a.prix) ? (vide(prixDuJour(o)) ? "" : String(prixDuJour(o))) : String(arr(Number(a.prix) / qte)), prixTape: !vide(a.prix), nouvelle: true });
       majVente(avant);
     }
   };
@@ -172,6 +175,18 @@ export function blocOptionsReservation(r, { vente, personnes = () => r.personnes
     },
     // Le total des options en cours (prix unitaire × quantité), pour « Vendu au client » quand le tarif change.
     somme: () => somme(etatOptions),
+    // La date ou le groupe changent : les prix proposés suivent. Une option déjà enregistrée ou au prix tapé garde le sien.
+    redater() {
+      if (!pret) return;
+      const avant = somme(etatOptions);
+      for (const x of etatOptions) {
+        const o = x.nouvelle && !x.prixTape ? prestation(x.prestation_id) : null;
+        const p = o ? prixDuJour(o) : null;
+        if (o && !vide(p)) x.unitaire = String(p);
+      }
+      if (somme(etatOptions) !== avant) majVente(avant);
+      dessiner();
+    },
     // Un autre tarif choisi : les options proposées sont les siennes.
     tarif(id) {
       prestationId = id || null;

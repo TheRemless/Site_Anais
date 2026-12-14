@@ -11,6 +11,7 @@ import { tr, N_, pluriel } from "../i18n.mjs";
 import { formatMontant } from "../calc.mjs";
 import { resteBloque } from "../agent-calc.mjs";
 import { devisPossible, calculerDevis, reponseDevis, netsDuDevis, resumeDevis, appliquerDevis, remarquesDuDevis, VEHICULES_MAX, PLACES_SUGGEREES, genreVehicule } from "../devis-calc.mjs";
+import { tousLesNets } from "../prix-calc.mjs";
 
 // Le dernier devis complet calculé sur chaque carte (id de la carte -> resumeDevis), gardé pour l'onglet (sessionStorage) : « Créer le
 // dossier » et « Vérifier avant » le reprennent (donneesAvecDevis, appelé par donneesCarte dans agent.mjs) tant que l'échange n'a pas de
@@ -136,7 +137,7 @@ function dessiner(donnees, client, refaire, id, textes, marque, auteur = null) {
   noter(CLE_DEVIS, id, resumeDevis(devis, { marque }));
   // Les partenaires de toutes les entreprises chargées (espace unifié Secret et Taxi), pas seulement de l'entreprise active.
   const noms = ((etat.brut && etat.brut.partenaires) || etat.db.partenaires || []).map((p) => p.nom).filter(Boolean);
-  const tousNets = [...(etat.db.prestations_nets || []).flatMap((n) => [n.net, n.net_enfant]), ...(etat.db.trajets_nets || []).flatMap((n) => [n.net_adulte, n.net_enfant])].filter((v) => v !== null && v !== undefined && Number(v) > 0).map(Number);
+  const tousNets = [...(etat.db.prestations_nets || []).flatMap((n) => tousLesNets(n).map((x) => x.montant)), ...(etat.db.trajets_nets || []).flatMap((n) => [n.net_adulte, n.net_enfant])].filter((v) => v !== null && v !== undefined && Number(v) > 0).map(Number);
   // La remarque de chaque tarif du devis, à vérifier par Nani (jamais dans la réponse au client).
   const remarques = remarquesDuDevis(devis, { nets: tousNets, noms }).map((r) => h("p", { class: "bandeau-info devis-remarque", role: "note" }, h("strong", null, r.libelle), " : ", r.texte === null ? tr("Remarque du tarif à vérifier dans le catalogue") : tr("Remarque du tarif à vérifier : {remarque}", { remarque: r.texte })));
   const out = [];

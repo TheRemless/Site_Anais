@@ -4,7 +4,9 @@ import { h } from "../ui.mjs";
 import { FAMILLES, nomFamille, familleInitiale, libelleUnite, marge } from "../partenaires-calc.mjs";
 import { TRANCHE, boutonPlus } from "./plus.mjs";
 import { listeFiltrable } from "./liste-filtrable.mjs";
-import { ouvrirPrestation, voitNets, prix, detailPrestation } from "./partenaires.mjs";
+import { ouvrirPrestation, voitNets, prix, detailPrestation, mentionAujourdhui } from "./partenaires.mjs";
+import { resumeVariantes } from "../tarif-infos-calc.mjs";
+import { ouvrirChampsFiches, rechercheChamps } from "./champs-fiches.mjs";
 import { tr, pluriel, N_ } from "../i18n.mjs";
 import { teteSection, ongletsPartenaires } from "./listes-commun.mjs";
 
@@ -40,7 +42,7 @@ export function vueTarifs() {
     courante = listeFiltrable({
       id: `tarifs|${etat.entiteId}`,
       lignes,
-      texte: (x) => `${x.libelle} ${x.libelle_en} ${x.groupe} ${nomPartenaire(x.partenaire_id)} ${JSON.stringify(x.details || {})}`,
+      texte: (x) => `${x.libelle} ${x.libelle_en} ${x.groupe} ${nomPartenaire(x.partenaire_id)} ${JSON.stringify(x.details || {})} ${rechercheChamps("tarif", x)}`,
       recherche: { placeholder: tr("Prestation, partenaire, île, horaire"), libelle: tr("Rechercher") },
       puces: [{ valeur: "", libelle: tr("Toutes") }, { valeur: "a_saisir", libelle: tr("Prix à saisir"), test: sansPrix }, { valeur: "masquees", libelle: tr("Masquées"), test: (x) => x.actif === false }],
       extras: [{ cle: "partenaire", libelle: tr("Partenaire"), neutre: tr("Tous les partenaires"), options: partenaires.map((p) => ({ valeur: p.id, libelle: p.actif === false ? tr("{nom} (masqué)", { nom: p.nom }) : p.nom })), test: (x, v) => x.partenaire_id === v }],
@@ -86,7 +88,7 @@ export function vueTarifs() {
         if (!g) groupes.push((g = { cle, pid: x.partenaire_id || "", groupe: x.groupe || nomFamille(x.famille), lignes: [] }));
         g.lignes.push(x);
       }
-    const sous = (x) => [x.details && x.details.horaires, x.details && x.details.capacite, x.details && x.details.duree, x.sur_place ? tr("à payer sur place") : ""].filter(Boolean).join(" · ");
+    const sous = (x) => [x.details && x.details.horaires, x.details && x.details.capacite, x.details && x.details.duree, x.sur_place ? tr("à payer sur place") : "", resumeVariantes(x), mentionAujourdhui(x, chiffre)].filter(Boolean).join(" · ");
     const ouvrir = (x) => ecrit && ouvrirPrestation(x, rafraichir);
     const lienPartenaire = (pid) => (pid ? h("a", { href: `#/partenaire/${pid}` }, nomPartenaire(pid)) : tr("Sans partenaire"));
     const titreGroupe = (g) => [lienPartenaire(g.pid), g.pid && (partenaireDe(g.pid) || {}).actif === false ? h("span", { class: "tag" }, tr("partenaire masqué")) : null, " ", h("span", { class: "lst-groupe-nom" }, `· ${g.groupe}`)];
@@ -143,7 +145,7 @@ export function vueTarifs() {
       "div",
       { class: "lst-barre-tarifs" },
       onglets,
-      h("div", { class: "lst-tarifs-outils" }, peut("reglages.ecrire") && peut("partenaires.ecrire") ? h("button", { class: "secondaire petit", type: "button", onclick: async () => (await import("./genres-service.mjs")).ouvrirGenresService({ apres: () => naviguer(location.hash) }) }, tr("Genres de service")) : null, peut("partenaires.ecrire") ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirPrestation({ famille, partenaire_id: courante.etat().extras.partenaire || null }, rafraichir) }, tr("Nouvelle prestation")) : null)
+      h("div", { class: "lst-tarifs-outils" }, peut("reglages.ecrire") && peut("partenaires.ecrire") ? h("button", { class: "secondaire petit", type: "button", onclick: async () => (await import("./genres-service.mjs")).ouvrirGenresService({ apres: () => naviguer(location.hash) }) }, tr("Genres de service")) : null, peut("reglages.ecrire") && peut("partenaires.ecrire") ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirChampsFiches("tarif", () => naviguer(location.hash)) }, tr("Champs")) : null, peut("partenaires.ecrire") ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirPrestation({ famille, partenaire_id: courante.etat().extras.partenaire || null }, rafraichir) }, tr("Nouvelle prestation")) : null)
     ),
     h("p", { class: "aide lst-aide-cat" }, modeTaxi() ? tr("Prix de vente de toutes les courses, famille par famille.") : tr("Prix de vente, nets et marges de toutes les prestations, famille par famille."), voitNets() || modeTaxi() ? "" : tr(" Les prix nets et les marges demandent le droit « prix nets ».")),
     corps

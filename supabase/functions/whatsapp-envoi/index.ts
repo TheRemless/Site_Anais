@@ -13,6 +13,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import { lireEnvoi, corpsTelnyx, lireReponseTelnyx, lireEnvoiVoucher, imageAcceptee, controleEnvoi, refusEnvoi, entitesControlees, IMAGE_MAX_OCTETS, CORPS_MAX_OCTETS, lireEnvoiPiece, pieceAcceptee, PIECE_MAX_OCTETS, CORPS_PIECE_MAX_OCTETS, LECTURE_PIECE_MS } from "./calc.js";
 import { envoyerVoucherImage } from "./voucher.js";
 import { envoyerPiece } from "./piece.js";
+import { tousLesPrix } from "../_socle/prix.js";
 import { fenetreOuverte, servicesDeProposition } from "../whatsapp/proposer.js";
 import { dossierPourControle, netsPourControle } from "../agent/outils.js";
 import { contactApporteur, fichesDuContact, nomsABloquer, nomsContactsTypes } from "../agent/apporteur.js";
@@ -361,7 +362,7 @@ async function contenuInterne(admin: any, conv: { id?: string; organisation_id: 
   const [lusNets, relie, pr, tr, pa, prop, droits] = await Promise.all([
     netsPourControle(admin, ids),
     dossierPourControle(admin, conv.dossier_id || null, ids),
-    admin.from("prestations").select("prix_vente").in("entite_id", ids).limit(5000),
+    admin.from("prestations").select("prix_vente, enfant:details->>enfant, saisons:details->saisons, paliers:details->paliers").in("entite_id", ids).limit(5000),
     admin.from("trajets").select("prix_adulte, prix_enfant").in("entite_id", ids).limit(5000),
     admin.from("partenaires").select("id, nom, categorie, contact").in("entite_id", ids).limit(2000),
     propositionId && conv.id ? admin.from("whatsapp_propositions").select("avertissements").eq("id", propositionId).eq("conversation_id", conv.id).maybeSingle() : Promise.resolve({ data: null, error: null }),
@@ -376,7 +377,8 @@ async function contenuInterne(admin: any, conv: { id?: string; organisation_id: 
   const types = await nomsContactsTypes(admin, conv.organisation_id, { sauf: contactApporteur(conv) ? (conv as { id?: string }).id || null : null });
   if (types.erreur) return ferme;
   const nombres = (lignes: Record<string, unknown>[] | null, cles: string[]) => new Set((lignes || []).flatMap((l) => cles.map((k) => Number(l[k]))).filter((n) => Number.isFinite(n) && n > 0));
-  const ventes = new Set([...nombres(pr.data, ["prix_vente"]), ...nombres(tr.data, ["prix_adulte", "prix_enfant"])]);
+  // Les prix des périodes et des paliers sont aussi des prix de vente.
+  const ventes = new Set([...(pr.data || []).flatMap((l: Record<string, unknown>) => tousLesPrix(l)), ...nombres(tr.data, ["prix_adulte", "prix_enfant"])]);
   const prestataires = [...new Set([...nomsABloquer(pa.data || [], fichesDuContact(conv, pa.data || [])), ...types.noms])];
   return controleEnvoi(texte, { nets: lusNets.nets, refs, servicesEnCours: relie.services, internes: relie.internes, ventes, ventesDossier: relie.ventes, prestataires, masquer, controleImpossible: lusNets.erreur || !!prop.error });
 }

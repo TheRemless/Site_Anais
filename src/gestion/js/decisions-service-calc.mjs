@@ -9,6 +9,7 @@ import { SANS_VOUCHER, typeVoucherDeduit, modeParDefaut } from "./operations-cal
 import { decisionsDe, REGLEMENTS, SENS, MODELES_CARTE } from "./decisions-champs.mjs";
 import { libelleRetourDepart, estRetourDepartDetails, RETOUR_DEPART } from "./trajet-calc.mjs";
 import { cleLieu } from "./itineraire-calc.mjs";
+import { tarifAu, saisonsDe } from "./prix-calc.mjs";
 
 export { decisionsDe, REGLEMENTS, SENS, MODELES_CARTE };
 
@@ -173,7 +174,9 @@ export function retourDuService(s = {}, ctx = {}) {
   } else if (l && l.famille === "transfert") {
     offre = s.offre;
     libelle = l.libelle || "";
-    if (l.prix_vente !== null && l.prix_vente !== undefined) prix = Number(l.prix_vente) * quantite;
+    // La date du retour est à donner : un tarif à périodes n'a pas de prix sûr avant elle, il reste à fixer.
+    const jour = tarifAu(l, { personnes: (Number(s.adultes) || 0) + (Number(s.enfants) || 0) || null });
+    if (!saisonsDe(l).length && jour.prix_vente !== null && jour.prix_vente !== undefined) prix = Number(jour.prix_vente) * quantite;
   }
   const de = arrivee;
   const vers = depart;
