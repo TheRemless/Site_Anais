@@ -1301,7 +1301,8 @@ function ouvrirAide() {
 // Raccourcis simples, actifs seulement quand on n'écrit pas dans un champ et qu'aucune fenêtre n'est ouverte.
 let sequence = null;
 document.addEventListener("keydown", (e) => {
-  if (!etat.session || !etat.db || ecranVoucherSeul()) return;
+  // Le remplissage automatique du navigateur envoie des « keydown » sans touche : rien à faire.
+  if (!e.key || !etat.session || !etat.db || ecranVoucherSeul()) return;
   const k = e.key.toLowerCase();
   // Ctrl+K (Cmd+K sur Mac) ouvre la recherche partout, même pendant une saisie.
   if ((e.ctrlKey || e.metaKey) && !e.altKey && k === "k" && !document.querySelector(".modal-fond")) return e.preventDefault(), ouvrirRecherche();
