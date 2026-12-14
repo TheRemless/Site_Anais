@@ -252,7 +252,7 @@ function editeurVue(id) {
   // ---- Raccourcis clavier de l'éditeur ----------------------------------------------------------------
   let enLecture = () => true;
   const touche = (e) => {
-    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    if (!e.key || !(e.ctrlKey || e.metaKey) || e.altKey) return;
     const k = e.key.toLowerCase();
     // En lecture (rôle ou document envoyé), Ctrl+S, Ctrl+Z et Ctrl+Y n'écrivent rien ; Ctrl+P imprime toujours.
     if (enLecture() && k !== "p") return;
