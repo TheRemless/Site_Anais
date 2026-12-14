@@ -167,6 +167,8 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
       const ligne = d().banque_mouvements.filter((m) => m.import_id === nouveau.id && m.empreinte === ancien.empreinte && m.montant < 0).sort((a, b) => a.rang - b.rang)[0];
       // Comme la migration 360 : une ligne ignorée ou déjà expliquée ne reçoit plus de proposition.
       if (!ligne || ligne.statut === "ignore" || ligne.statut === "rapproche") continue;
+      const explique = d().banque_rapprochements.filter((x) => x.mouvement_id === ligne.id && x.statut === "valide").reduce((t, x) => t + c2(x.montant), 0);
+      if (Math.min(c2(r.montant), Math.abs(c2(ligne.montant))) > Math.abs(c2(ligne.montant)) - explique) continue;
       d().banque_rapprochements.push({ id: uid(), organisation_id: ligne.organisation_id, entite_id: ligne.entite_id, mouvement_id: ligne.id, lot: uid(), cible: "depense", cible_id: dep.id, montant: Math.min(Number(r.montant), Math.abs(ligne.montant)), categorie: dep.categorie, libelle: dep.libelle, apprendre: {}, origine: "regle", confiance: 90, raison: "Dépense du relevé remplacé, avec sa pièce ou sa note.", statut: "propose", propose_le: maintenant() });
       if (ligne.statut === "a_expliquer") ligne.statut = "propose";
     }

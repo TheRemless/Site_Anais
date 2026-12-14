@@ -166,6 +166,11 @@ test("Migration 360 : ce qui est annoncé avant de remplacer (même empreinte, s
   assert.deepEqual(repriseAttendue(anciennes, new Set(), nouvelles), { gardes: 0, perdus: 0 });
   // Une opération ajoutée plus haut décale les soldes : la ligne se retrouve par la date, l'heure, le code, le montant et la description.
   assert.deepEqual(repriseAttendue([vieux("b", b)], new Set(["b"]), [neuf("2026-12-02", 700, 1, "ajoutee"), { ...b, solde: 57700 }]), { gardes: 1, perdus: 0 });
+  // Soldes décalés, sans heure ni description commune : le solde ne doit pas désigner la ligne d'une autre opération.
+  const alice = neuf("2026-12-05", -10000, 90000, "ALICE", "");
+  const bob = neuf("2026-12-05", -10000, 80000, "BOB", "");
+  const decales = [neuf("2026-12-04", 10000, 110000, "ajout", ""), { ...alice, solde: 100000 }, { ...bob, solde: 90000 }];
+  assert.deepEqual(repriseAttendue([vieux("al", alice), vieux("bo", bob)], new Set(["al"]), decales), { gardes: 0, perdus: 1 });
   // Deux opérations pareilles (même date, montant et solde) sans empreinte commune : on ne devine pas.
   const jumelles = [neuf("2026-12-03", 50000, 57000, "x", "09:00"), neuf("2026-12-03", 50000, 57000, "y", "11:00")];
   assert.deepEqual(repriseAttendue([vieux("b", b)], new Set(["b"]), jumelles), { gardes: 0, perdus: 1 });

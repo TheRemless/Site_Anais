@@ -290,8 +290,10 @@ export function lignesReprises(anciennes, nouvelles) {
     return m;
   };
   const texte = (x) => String(x ?? "").slice(0, 300).toUpperCase();
-  const vieilles = anciennes.map((m) => ({ ...m, c: Math.round(Number(m.montant) * 100), s: Math.round(Number(m.solde) * 100), d: texte(m.description) }));
-  const neuves = nouvelles.map((m) => ({ ...m, c: m.montant, s: m.solde, d: texte(m.description), empreinte: empreinteMouvement(m).slice(0, 600) }));
+  const compte = (m) => String((m.contrepartie || {}).compte ?? "").replace(/\D/g, "");
+  const vieilles = anciennes.map((m) => ({ ...m, c: Math.round(Number(m.montant) * 100), s: Math.round(Number(m.solde) * 100), d: texte(m.description), cpt: compte(m) }));
+  const neuves = nouvelles.map((m) => ({ ...m, c: m.montant, s: m.solde, d: texte(m.description), cpt: compte(m), empreinte: empreinteMouvement(m).slice(0, 600) }));
+  const designe = (liste, x, sauf) => liste.some((y) => y !== sauf && y.date === x.date && y.code === x.code && y.c === x.c && y.d === x.d);
   const reprises = new Map();
   const prises = new Set();
   const passe = (cle, garder = () => true) => {
@@ -305,7 +307,8 @@ export function lignesReprises(anciennes, nouvelles) {
   // 1. La même ligne, à la lettre. 2. Sans le solde (une opération ajoutée plus haut décale tous les soldes). 3. Sans la description.
   passe((x) => x.empreinte);
   passe((x) => JSON.stringify([x.date, x.heure, x.code, x.c, x.d]), (a) => !!a.heure);
-  passe((x) => `${x.date}|${x.c}|${x.s}`, (a, b) => a.heure === b.heure || !a.heure || !b.heure);
+  // Ni deux comptes différents, ni une description qui désigne une autre ligne.
+  passe((x) => `${x.date}|${x.c}|${x.s}`, (a, b) => (a.heure === b.heure || !a.heure || !b.heure) && (a.cpt === b.cpt || !a.cpt || !b.cpt) && !designe(neuves, a, b) && !designe(vieilles, b, a));
   return reprises;
 }
 // Avant de remplacer : combien de lignes traitées sont gardées, combien ne sont pas dans le fichier.

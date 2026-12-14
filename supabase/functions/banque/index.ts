@@ -239,7 +239,7 @@ Deno.serve(async (req) => {
     const ancienId: string | undefined = (meme.data as any)?.id;
     if (ancienId) {
       const [anciennes, validees] = await Promise.all([
-        toutLire(() => admin.from("banque_mouvements").select("id, empreinte, date, heure, code, description, montant, solde, statut, note").eq("organisation_id", compte.organisation_id).eq("import_id", ancienId).order("id")),
+        toutLire(() => admin.from("banque_mouvements").select("id, empreinte, date, heure, code, description, montant, solde, statut, note, contrepartie").eq("organisation_id", compte.organisation_id).eq("import_id", ancienId).order("id")),
         toutLire(() => admin.from("banque_rapprochements").select("id, mouvement_id, banque_mouvements!inner(import_id)").eq("organisation_id", compte.organisation_id).eq("statut", "valide").eq("banque_mouvements.import_id", ancienId).order("id")),
       ]);
       if (anciennes.error || validees.error) return { erreur: "base", statut: 500 };

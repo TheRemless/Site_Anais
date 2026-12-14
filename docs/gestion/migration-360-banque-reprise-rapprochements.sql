@@ -11,7 +11,7 @@
 -- Et les comptes connus (banque_contreparties, migration 203) retiennent désormais QUEL client ou partenaire, pas seulement le genre,
 -- avec un rattrapage des validations passées.
 -- Ce qui ne se retrouve pas suit la règle d'avant (banque_import_annuler_interne, migration 206, inchangée).
--- À jouer après la 213 et la 255. Rejouer la 206 ou la 213 ensuite remettrait leurs fonctions : rejouer alors la 360.
+-- À jouer après la 213 et la 255. Rejouer la 206, la 212 ou la 213 ensuite remettrait leurs fonctions : rejouer alors la 360.
 -- Rejouable. Retour : retour-360-banque-reprise-rapprochements.sql.
 begin;
 
@@ -27,8 +27,8 @@ $$;
 -- l'import (supabase/functions/banque/releve.js, repriseAttendue) : les deux se changent ensemble.
 create or replace function banque_lignes_reprises(p_ancien uuid, p_nouveau uuid) returns table (ancien uuid, nouveau uuid)
 language sql stable security definer set search_path = public, pg_temp as $$
-  with a as (select id, empreinte, date, heure, code, description, montant, solde, count(*) over (partition by empreinte) n from banque_mouvements where import_id = p_ancien),
-       b as (select id, empreinte, date, heure, code, description, montant, solde, count(*) over (partition by empreinte) n from banque_mouvements where import_id = p_nouveau),
+  with a as (select id, empreinte, date, heure, code, description, montant, solde, regexp_replace(coalesce(contrepartie ->> 'compte', ''), '[^0-9]', '', 'g') as cpt, count(*) over (partition by empreinte) n from banque_mouvements where import_id = p_ancien),
+       b as (select id, empreinte, date, heure, code, description, montant, solde, regexp_replace(coalesce(contrepartie ->> 'compte', ''), '[^0-9]', '', 'g') as cpt, count(*) over (partition by empreinte) n from banque_mouvements where import_id = p_nouveau),
        -- 1. La même ligne, à la lettre.
        un as (select a.id as ancien, b.id as nouveau from a join b on a.empreinte = b.empreinte where a.n = 1 and b.n = 1),
        -- 2. Même date, heure, code, montant et description (une opération ajoutée plus haut dans le mois décale tous les soldes).
@@ -45,10 +45,21 @@ language sql stable security definer set search_path = public, pg_temp as $$
   union all
   select ra.id, rb.id from ra join rb on ra.date = rb.date and ra.montant = rb.montant and ra.solde = rb.solde
    where ra.k = 1 and rb.k = 1 and (ra.heure = rb.heure or ra.heure = '' or rb.heure = '')
+     -- Pas deux comptes différents, et pas une description qui désigne une autre ligne (soldes décalés : le solde tomberait juste à tort).
+     and (ra.cpt = rb.cpt or ra.cpt = '' or rb.cpt = '')
+     and not exists (select 1 from b x where x.id <> rb.id and x.date = ra.date and x.code = ra.code and x.montant = ra.montant and upper(x.description) = upper(ra.description))
+     and not exists (select 1 from a x where x.id <> ra.id and x.date = rb.date and x.code = rb.code and x.montant = rb.montant and upper(x.description) = upper(rb.description))
 $$;
 revoke all on function banque_lignes_reprises(uuid, uuid) from public, anon, authenticated;
 -- La fonction « banque » l'appelle (à vide) pour savoir si la base garde ce qui est fait, avant de le promettre.
-grant execute on function banque_lignes_reprises(uuid, uuid) to service_role;
+do $$
+begin
+  -- Certaines bases d'essai n'ont pas ce rôle : la migration passe quand même.
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant execute on function banque_lignes_reprises(uuid, uuid) to service_role;
+  end if;
+end
+$$;
 
 -- Appelée par banque_import_remplacer seule (droits vérifiés par elle), tant que le nouveau relevé est encore à l'écart.
 create or replace function banque_reprendre(p_ancien uuid, p_nouveau uuid) returns void
@@ -293,7 +304,8 @@ begin
     end if;
     select * into cible from banque_mouvements where import_id = p_nouveau and empreinte = x.empreinte and montant < 0 order by rang limit 1;
     -- Migration 360 : la ligne retrouvée garde son état ; ignorée ou déjà expliquée, elle ne reçoit plus de proposition.
-    if found and cible.statut not in ('ignore', 'rapproche') then
+    if found and cible.statut not in ('ignore', 'rapproche') and least(x.montant, abs(cible.montant)) <= abs(cible.montant)
+         - (select coalesce(sum(z.montant), 0) from banque_rapprochements z where z.mouvement_id = cible.id and z.statut = 'valide') then
       insert into banque_rapprochements (organisation_id, entite_id, mouvement_id, lot, cible, cible_id, cible_entite_id, montant, categorie, libelle, origine, confiance, raison, statut)
       values (cible.organisation_id, cible.entite_id, cible.id, gen_random_uuid(), 'depense', x.id, x.entite_id, least(x.montant, abs(cible.montant)), x.categorie,
               left(x.libelle, 200), 'regle', 90, 'Dépense du relevé remplacé, avec sa pièce ou sa note.', 'propose');

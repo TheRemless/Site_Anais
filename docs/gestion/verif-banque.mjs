@@ -464,6 +464,32 @@ const DEUX = await mv360(G, 1, 600, 600, "DEPOT", "2027-08-01", '{"banque": "014
 exige(await essaie(comptable, "select banque_classer($1, $2)", [DEUX, [{ cible: "paiement", cible_id: await pay2(dosC), montant: 300, apprendre: { genre: "client" } }, { cible: "paiement", cible_id: await pay2(dosD), montant: 300, apprendre: { genre: "client" } }]]), "360-4 : deux clients");
 ok((await un("select client_id from banque_contreparties where organisation_id = $1 and compte = '5550002222'", [Z])).client_id === null, "360-4 : deux clients sur un versement, aucun n'est retenu");
 
+// 360 : sans heure et soldes décalés, la décision d'Alice ne va jamais sur la ligne de Bob.
+const H_A = await imp360("2027-09", "garde", "d");
+const AL = await mv360(H_A, 1, -100, 900, "ALICE", "2027-09-03");
+const BO = await mv360(H_A, 2, -100, 800, "BOB", "2027-09-03");
+await db.query("update banque_mouvements set heure = '' where id in ($1, $2)", [AL, BO]);
+exige(await essaie(comptable, "select banque_classer($1, $2)", [AL, [{ cible: "autre", libelle: "Loyer Alice" }]]), "360 : Alice sans heure");
+const H_B = await imp360("2027-09", "annule", "e");
+await mv360(H_B, 1, 100, 1100, "AJOUT", "2027-09-02");
+const AL2 = await mv360(H_B, 2, -100, 1000, "ALICE", "2027-09-03");
+const BO2 = await mv360(H_B, 3, -100, 900, "BOB", "2027-09-03");
+await db.query("update banque_mouvements set heure = '' where import_id = $1", [H_B]);
+r = await essaie(comptable, "select banque_import_remplacer($1, $2)", [H_A, H_B]);
+ok(r.ok && (await etat360(BO2)).statut === "a_expliquer" && (await etat360(AL2)).statut === "a_expliquer", `360 : sans certitude, rien n'est reporté (et surtout pas sur Bob) ${r.err || ""}`);
+// 360 : la dépense annotée n'est pas reproposée au-delà de ce qui reste à expliquer.
+const I_A = await imp360("2027-10", "garde", "0");
+const PART = await mv360(I_A, 1, -70, -70, "ACHAT", "2027-10-02");
+exige(await essaie(comptable, "select banque_classer($1, $2)", [PART, [{ cible: "depense", categorie: "frais_bancaires", libelle: "Achat en partie" }]]), "360 : dépense entière");
+await db.query("update banque_depenses set note = 'reçu' where libelle = 'Achat en partie'");
+exige(await essaie(comptable, "select banque_rouvrir($1)", [PART]), "360 : rouvrir");
+exige(await essaie(comptable, "select banque_classer($1, $2)", [PART, [{ cible: "autre", montant: 20 }]]), "360 : une part de 20");
+const I_B = await db.query(`insert into banque_imports (organisation_id, entite_id, compte_id, periode, source, fichier, empreinte, solde_debut, solde_fin, importe_par, statut)
+  values ($1, $2, $3, '2027-10', 'xls', 'essai.xls', repeat('ab', 32), 0, 0, $4, 'annule') returning id`, [Z, SECRET, CPT, admin]).then((x) => x.rows[0].id);
+const PART2 = await mv360(I_B, 1, -70, -70, "ACHAT", "2027-10-02");
+r = await essaie(comptable, "select banque_import_remplacer($1, $2)", [I_A, I_B]);
+ok(r.ok && (await un("select count(*)::int n from banque_rapprochements where mouvement_id = $1 and statut = 'propose'", [PART2])).n === 0, `360 : pas de proposition plus grande que le reste ${r.err || ""}`);
+
 // Option retirée : plus rien ne se lit.
 await db.query("update organisations set options = array_remove(options, 'banque') where id = $1", [Z]);
 ok((await voir(comptable)) === 0, "option retirée : plus rien ne se lit");

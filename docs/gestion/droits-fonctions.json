@@ -124,6 +124,7 @@
   "banque_classer(uuid,jsonb)": [
    "authenticated"
   ],
+  "banque_client_du_mouvement(uuid)": [],
   "banque_compte_enregistrer(jsonb)": [
    "authenticated"
   ],
@@ -164,6 +165,9 @@
    "authenticated"
   ],
   "banque_ligne_interdite(uuid)": [],
+  "banque_lignes_reprises(uuid,uuid)": [
+   "service_role"
+  ],
   "banque_masques_liste()": [
    "authenticated"
   ],
@@ -179,6 +183,7 @@
    "authenticated"
   ],
   "banque_part_disparue(text,uuid)": [],
+  "banque_partenaire_du_mouvement(uuid)": [],
   "banque_parts_disparues(uuid)": [
    "authenticated"
   ],
@@ -204,6 +209,7 @@
   "banque_repondre(uuid,text)": [
    "authenticated"
   ],
+  "banque_reprendre(uuid,uuid)": [],
   "banque_rouvrir(uuid)": [
    "authenticated"
   ],
