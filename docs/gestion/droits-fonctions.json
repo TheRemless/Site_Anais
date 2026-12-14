@@ -73,6 +73,9 @@
   "annuler_import(uuid,boolean)": [
    "authenticated"
   ],
+  "annuler_transfert(uuid)": [
+   "authenticated"
+  ],
   "archiver_catalogue()": [],
   "archiver_document()": [
    "authenticated"
@@ -226,6 +229,7 @@
   "banque_voit_tous_salaires()": [],
   "calculer_nets_reservation(uuid,boolean,boolean)": [],
   "champs_import(uuid,text,jsonb)": [],
+  "changer_partenaire_corbeille(uuid,uuid,uuid,jsonb,jsonb,jsonb)": [],
   "changer_partenaire_services(uuid[],uuid)": [],
   "choisir_ma_langue(text)": [
    "authenticated"
@@ -325,6 +329,7 @@
   "deposer_demande_essai(jsonb,text,uuid)": [
    "service_role"
   ],
+  "devis_en_attente(uuid,uuid[])": [],
   "devise_entreprise(uuid)": [],
   "devise_vente_etrangere(uuid)": [],
   "documents_supprimes(uuid)": [
@@ -485,6 +490,8 @@
    "authenticated",
    "service_role"
   ],
+  "garder_retrait_client()": [],
+  "garder_retrait_service()": [],
   "garder_une_administration()": [],
   "historique_comptable(uuid,jsonb)": [],
   "importer_clients(uuid,uuid,jsonb)": [
@@ -822,10 +829,14 @@
    "service_role"
   ],
   "releve_vente_convertie(uuid,numeric)": [],
+  "relier_services(uuid,jsonb)": [],
   "remettre_catalogue(text,jsonb)": [],
   "remettre_options(jsonb)": [],
   "remise_reservation(uuid)": [],
   "remplir_nets_reservation()": [],
+  "rendre_retrait(uuid)": [
+   "authenticated"
+  ],
   "reserver_agent_conversation(uuid,text[])": [
    "authenticated"
   ],
@@ -880,6 +891,7 @@
   "sauvegarde_schema()": [],
   "sauvegarde_table(text,text)": [],
   "sauvegarde_tables()": [],
+  "services_lies(uuid,uuid,uuid[],uuid[])": [],
   "signaler_presence()": [
    "authenticated"
   ],

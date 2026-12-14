@@ -159,3 +159,104 @@ test("démo : la modification en lot exige les droits et n'écrase pas une valeu
   assert.deepEqual([r.modifies, r.sautes], [1, ["o"]]);
   assert.equal(d().prestations_nets[0].net, 77);
 });
+
+// ---- Défauts trouvés à la relecture : la démo se comporte comme la base (verif-340-corrections.mjs) ------------------------------
+const service = (d, extra = {}) => {
+  d.dossiers.push({ id: "d1", entite_id: "T" });
+  d.reservations.push({ id: "r", entite_id: "T", dossier_id: "d1", partenaire_id: "p1", prestation_id: "a", ...extra });
+  d.reservations_nets.push({ id: "rn", entite_id: "T", reservation_id: "r", net_prevu: 70, net_prevu_auto: 70, net_paye: null, paye_le: null });
+};
+const supprimerFiche = (m, d) => {
+  m.archiver("partenaires", d().partenaires.find((x) => x.id === "p1"));
+  d().partenaires = d().partenaires.filter((x) => x.id !== "p1");
+};
+
+test("démo : récupérer un partenaire supprimé relie ses services, dossier supprimé entre-temps compris", async () => {
+  const { m, d } = monde();
+  service(d());
+  supprimerFiche(m, d);
+  assert.equal(d().reservations[0].partenaire_id, null);
+  const [x] = await m.rpc("corbeille_catalogue", { p_entite: "T" });
+  await m.rpc("restaurer_catalogue", { p_id: x.id });
+  assert.deepEqual([d().reservations[0].partenaire_id, d().reservations[0].prestation_id], ["p1", "a"]);
+  assert.equal(d().reservations_nets[0].net_prevu, 70);
+});
+
+test("démo : un dossier supprimé qui utilise la fiche bloque son déplacement", async () => {
+  const { m, d } = monde();
+  service(d());
+  m.garderDossier("d1");
+  d().reservations = [];
+  const a = await m.rpc("transferer_partenaire", { p_partenaire: "p1", p_vers: "S", p_apercu: true });
+  assert.ok(a.deplacer.some((b) => b.code === "corbeille"));
+});
+
+test("démo : la fusion réécrit les devis et l'annulation rend comptes chauffeur, réglages et lignes", async () => {
+  const { m, d } = monde();
+  d().partenaires.push({ id: "p3", entite_id: "T", nom: "Gardée", contact: {}, regles: {}, contrat: {}, notes: "", ordre: 2, actif: true });
+  d().partenaires_acces = [{ user_id: "c", partenaire_id: "p1" }];
+  d().documents = [{ id: "doc", entite_id: "T", dossier_id: "d1", type: "devis", contenu: { lignes: [{ id: "l1", partenaire_id: "p1" }, { id: "l2", partenaire_id: "p3" }] } }];
+  d().partenaires[0].checkin_passeport = "X";
+  const r = await m.rpc("fusionner_partenaires", { p_garder: "p3", p_absorbe: "p1" });
+  assert.equal(d().documents[0].contenu.lignes[0].partenaire_id, "p3");
+  await m.rpc("restaurer_catalogue", { p_id: r.corbeille });
+  assert.deepEqual(d().documents[0].contenu.lignes.map((l) => l.partenaire_id), ["p1", "p3"]);
+  assert.equal(d().partenaires_acces[0].partenaire_id, "p1");
+  assert.equal(d().reglages.T.taxi.chauffeur_id, "p1");
+  const g = d().partenaires.find((x) => x.id === "p3");
+  assert.deepEqual([g.checkin_passeport, g.taxi_defaut], ["", false]);
+});
+
+test("démo : annuler d'abord la première de deux fusions est refusé ; sans le droit des nets, pas de données bancaires écrites", async () => {
+  const { m, d } = monde();
+  for (const id of ["p3", "p4"]) d().partenaires.push({ id, entite_id: "T", nom: id, contact: {}, regles: {}, contrat: {}, notes: "", ordre: 2, actif: true });
+  const un = await m.rpc("fusionner_partenaires", { p_garder: "p3", p_absorbe: "p1" });
+  await m.rpc("fusionner_partenaires", { p_garder: "p4", p_absorbe: "p3" });
+  await assert.rejects(m.rpc("restaurer_catalogue", { p_id: un.corbeille }), /fusion_suite:p3/);
+  assert.ok(d().corbeille_catalogue.some((c) => c.id === un.corbeille), "la trace n'est pas consommée");
+  const sans = monde(["partenaires.lire", "partenaires.ecrire", "partenaires.supprimer"]);
+  sans.d().partenaires.push({ id: "p3", entite_id: "T", nom: "p3", contact: {}, regles: {}, contrat: {}, notes: "" });
+  await assert.rejects(sans.m.rpc("fusionner_partenaires", { p_garder: "p3", p_absorbe: "p1" }), /fusion:droit_nets/);
+});
+
+test("démo : annuler un changement d'entreprise rend genre, chauffeur, numéro de trajet et liens ; un devis en attente le bloque", async () => {
+  const { m, d } = monde();
+  d().prestations[0].details = { genre: "g_x" };
+  d().trajets.push({ id: "t2", entite_id: "S", partenaire_id: "p2", numero: 3 });
+  d().whatsapp_conversations = [{ id: "w", entite_id: "T", partenaire_id: "p1" }];
+  d().banque_contreparties = [{ id: "bq", partenaire_id: "p1" }];
+  const r = await m.rpc("transferer_partenaire", { p_partenaire: "p1", p_vers: "S", p_genres: { g_x: null } });
+  assert.equal(d().banque_contreparties[0].partenaire_id, null);
+  assert.equal(d().trajets.find((t) => t.id === "t").numero, 4);
+  await m.rpc("annuler_transfert", { p_id: r.annulation });
+  assert.equal(d().prestations[0].details.genre, "g_x");
+  assert.equal(d().reglages.T.taxi.chauffeur_id, "p1");
+  assert.equal(d().trajets.find((t) => t.id === "t").numero, 3);
+  assert.deepEqual([d().whatsapp_conversations[0].partenaire_id, d().banque_contreparties[0].partenaire_id, d().partenaires[0].taxi_defaut], ["p1", "p1", true]);
+  d().dossiers = [{ id: "d1", entite_id: "T" }];
+  d().documents = [{ id: "doc", entite_id: "T", dossier_id: "d1", type: "devis", contenu: { lignes: [{ id: "l1", kind: "ligne", prestation_id: "a" }] } }];
+  const a = await m.rpc("transferer_partenaire", { p_partenaire: "p1", p_vers: "S", p_apercu: true });
+  assert.ok(a.deplacer.some((b) => b.code === "devis"));
+});
+
+test("démo : « Annuler » rend le net d'un service supprimé, et la mémoire et les liens d'un client", async () => {
+  const { m, d } = monde();
+  service(d(), {});
+  const r = d().reservations[0];
+  m.retirerService(r);
+  d().reservations = [];
+  assert.equal(d().reservations_nets.length, 0);
+  d().reservations.push(r);
+  await m.rpc("rendre_retrait", { p_id: "r" });
+  assert.equal(d().reservations_nets[0].net_prevu, 70);
+  d().agent_memoire = [{ id: "m", client_id: "c" }];
+  d().agent_memoire_journal = [{ id: "j", client_id: "c" }];
+  d().whatsapp_conversations = [{ id: "w", client_id: "c" }];
+  d().banque_contreparties = [{ id: "bq", client_id: "c" }];
+  m.retirerClient("c");
+  d().agent_memoire = [];
+  d().agent_memoire_journal = [];
+  d().clients = [{ id: "c" }];
+  await m.rpc("rendre_retrait", { p_id: "c" });
+  assert.deepEqual([d().agent_memoire.length, d().agent_memoire_journal.length, d().whatsapp_conversations[0].client_id, d().banque_contreparties[0].client_id], [1, 1, "c", "c"]);
+});

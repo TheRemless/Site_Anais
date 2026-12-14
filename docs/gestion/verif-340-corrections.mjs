@@ -58,7 +58,7 @@ const U = {};
 for (const k of ["admin", "editeur", "sansnets", "unseul"]) U[k] = (await un("insert into auth.users (email) values ($1) returning id", [k + "@test"])).id;
 const ORG = (await un("select organisation_id o from entites where id = $1", [S])).o;
 await db.query("update profils set organisation_id = $1, actif = true, super_admin = false where user_id = any ($2::uuid[])", [ORG, Object.values(U)]);
-const TOUT = ["clients.lire", "clients.ecrire", "dossiers.lire", "dossiers.ecrire", "dossiers.supprimer", "taches.ecrire", "partenaires.lire", "partenaires.ecrire", "partenaires.prix", "partenaires.nets", "partenaires.supprimer"];
+const TOUT = ["clients.lire", "clients.ecrire", "clients.supprimer", "dossiers.lire", "dossiers.ecrire", "dossiers.supprimer", "taches.ecrire", "partenaires.lire", "partenaires.ecrire", "partenaires.prix", "partenaires.nets", "partenaires.supprimer"];
 const role = async (e, nom, droits) => (await un("insert into roles (entite_id, nom, portee, permissions) values ($1, $2, 'toute', $3) returning id", [e, nom, `{${droits.join(",")}}`])).id;
 const membre = (u, e, r) => db.query("insert into membres (user_id, entite_id, role_id) values ($1, $2, $3)", [U[u], e, r]);
 for (const [u, e, droits] of [
@@ -268,16 +268,228 @@ ok(r.ok && (await un("select actif from prestations where id = $1", [a1])).actif
 
 await db.exec("set role anon;");
 let refuse = 0;
-for (const sql of [`select transferer_partenaire('${p7}', '${T}')`, `select transferer_tarifs(array['${x1}']::uuid[], '${p5}')`, `select fusionner_partenaires('${G}', '${p7}')`, `select corbeille_catalogue('${S}')`, `select restaurer_catalogue('${p7}')`, `select tarifs_en_lot('${S}', '[]')`]) {
+for (const sql of [`select transferer_partenaire('${p7}', '${T}')`, `select transferer_tarifs(array['${x1}']::uuid[], '${p5}')`, `select fusionner_partenaires('${G}', '${p7}')`, `select corbeille_catalogue('${S}')`, `select restaurer_catalogue('${p7}')`, `select tarifs_en_lot('${S}', '[]')`, `select annuler_transfert('${p7}')`, `select rendre_retrait('${p7}')`]) {
   try { await db.query(sql); } catch { refuse++; }
 }
 await db.exec("reset role;");
-ok(refuse === 6, "un visiteur sans compte n'appelle aucune de ces fonctions");
+ok(refuse === 8, "un visiteur sans compte n'appelle aucune de ces fonctions");
+
+// ---- Défauts trouvés à la relecture (14.12.2026) ---------------------------------------------------------------------------------
+const lien = async (r) => (await un("select r.partenaire_id p, r.prestation_id pr, r.trajet_id t, n.net_prevu::float net, n.commission_prevue::float com from reservations r left join reservations_nets n on n.reservation_id = r.id where r.id = $1", [r]));
+const dernier = async (u, e, id) => (await rpc(u, "corbeille_catalogue", [e])).val.find((x) => x.ligne.id === id);
+const effacerDossier = (id) => essaie(U.admin, "delete from dossiers where id = $1", [id]);
+const revenirDossier = async (id) => essaie(U.admin, "select restaurer_dossier($1)", [(await un("select id from corbeille where table_name = 'dossiers' and ligne ->> 'id' = $1", [id])).id]);
+const conversation = async (o) => (await un("insert into whatsapp_conversations (organisation_id, telephone, entite_id, entite_source, partenaire_id, client_id) values ($1, $2, $3, 'manuel', $4, $5) returning id", [ORG, `+6680000${String(++rang).padStart(4, "0")}`, o.e, o.p || null, o.c || null])).id;
+const contrepartie = async (o) => (await un("insert into banque_contreparties (organisation_id, compte, genre, partenaire_id, client_id) values ($1, $2, $3, $4, $5) returning id", [ORG, String(100000 + ++rang), o.p ? "partenaire" : "client", o.p || null, o.c || null])).id;
+const devisDe = async (e, lignes, type = "devis") => {
+  const c = (await un("insert into clients (entite_id, nom) values ($1, 'Devis') returning id", [e])).id;
+  const d = (await un("insert into dossiers (entite_id, ref, client_id) values ($1, $2, $3) returning id", [e, `C-${++ref}`, c])).id;
+  const doc = (await un("insert into documents (entite_id, dossier_id, type, contenu, date_emission) values ($1, $2, $3, $4, current_date) returning id", [e, d, type, JSON.stringify({ lignes })])).id;
+  return { d, doc };
+};
+const lignesDe = async (doc) => (await un("select contenu -> 'lignes' l from documents where id = $1", [doc])).l;
+
+console.log("== 1. récupérer un élément supprimé relie ses services ==");
+{
+  const p = await partenaire(S, { nom: "Utilisé 1" });
+  const a = await tarif(S, p, { net: 500 });
+  const t = await trajet(S, p, 31, 100);
+  const s = await service(S, p, a);
+  const s2 = await service(S, p, null);
+  await db.query("update reservations set trajet_id = $1 where id = $2", [t, s2.r]);
+  const avant = await lien(s.r), avant2 = await lien(s2.r);
+  await essaie(U.admin, "delete from partenaires where id = $1", [p]);
+  let x = await rpc("admin", "restaurer_catalogue", [(await dernier("admin", S, p)).id]);
+  ok(x.ok && JSON.stringify(await lien(s.r)) === JSON.stringify(avant) && JSON.stringify(await lien(s2.r)) === JSON.stringify(avant2), `partenaire, tarif, trajet et net prévu reviennent sur les services (${JSON.stringify(await lien(s.r))}) ${x.err || ""}`);
+  await essaie(U.admin, "delete from prestations where id = $1", [a]);
+  ok((await lien(s.r)).pr === null, "le tarif supprimé quitte le service");
+  await rpc("admin", "restaurer_catalogue", [(await dernier("admin", S, a)).id]);
+  ok(JSON.stringify(await lien(s.r)) === JSON.stringify(avant), "récupéré, il y revient avec son net");
+  const autre = await partenaire(S, { nom: "Choisi depuis" });
+  await essaie(U.admin, "delete from partenaires where id = $1", [p]);
+  await db.query("update reservations set partenaire_id = $1 where id = $2", [autre, s.r]);
+  await rpc("admin", "restaurer_catalogue", [(await dernier("admin", S, p)).id]);
+  ok((await lien(s.r)).p === autre && (await lien(s2.r)).p === p, "un service confié à un autre entre-temps le garde");
+
+  // Dossier dans la corbeille, dans les trois ordres possibles.
+  for (const [nom, gestes] of [
+    ["dossier supprimé, fiche supprimée, dossier récupéré, fiche récupérée", ["dossier", "fiche", "rdossier", "rfiche"]],
+    ["dossier supprimé, fiche supprimée, fiche récupérée, dossier récupéré", ["dossier", "fiche", "rfiche", "rdossier"]],
+    ["fiche supprimée, dossier supprimé, fiche récupérée, dossier récupéré", ["fiche", "dossier", "rfiche", "rdossier"]],
+  ]) {
+    const q1 = await partenaire(S, {}), a1 = await tarif(S, q1, { net: 7 }), s1 = await service(S, q1, a1);
+    await db.query("insert into taches (entite_id, partenaire_id, dossier_id, titre) values ($1, $2, $3, 'du dossier')", [S, q1, s1.d]);
+    const voulu = await lien(s1.r);
+    let err = "";
+    for (const g of gestes) {
+      const r1 = g === "dossier" ? await effacerDossier(s1.d) : g === "fiche" ? await essaie(U.admin, "delete from partenaires where id = $1", [q1]) : g === "rdossier" ? await revenirDossier(s1.d) : await rpc("admin", "restaurer_catalogue", [(await dernier("admin", S, q1)).id]);
+      if (!r1.ok) err += r1.err;
+    }
+    const apresL = await lien(s1.r);
+    ok(!err && JSON.stringify(apresL) === JSON.stringify(voulu) && (await un("select partenaire_id p from taches where dossier_id = $1", [s1.d])).p === q1, `${nom} : ${err || JSON.stringify(apresL)}`);
+  }
+}
+
+console.log("== 2. « Annuler » un service supprimé rend le net payé ==");
+{
+  const rm = await role(S, "saisie", ["clients.lire", "dossiers.lire", "dossiers.ecrire", "partenaires.lire"]);
+  U.saisie = (await un("insert into auth.users (email) values ('saisie@test') returning id")).id;
+  await db.query("update profils set organisation_id = $1, actif = true where user_id = $2", [ORG, U.saisie]);
+  await membre("saisie", S, rm);
+  const p = await partenaire(S, {}), a = await tarif(S, p, { net: 500 }), s = await service(S, p, a);
+  await db.query("update reservations_nets set net_prevu = 777, net_paye = 777, paye_le = '2026-12-01' where reservation_id = $1", [s.r]);
+  const ligne = (await un("select to_jsonb(r) j from reservations r where id = $1", [s.r])).j;
+  const nets = async () => (await un("select net_prevu::float v, net_paye::float p, paye_le::text l from reservations_nets where reservation_id = $1", [s.r]));
+  const voulu = JSON.stringify(await nets());
+  // Comme « Annuler » : la ligne est recréée, puis ce qui était parti avec elle est redemandé.
+  const remettre = async (u) => {
+    const r1 = await essaie(U[u], "insert into reservations select * from jsonb_populate_record(null::reservations, $1::jsonb)", [JSON.stringify(ligne)]);
+    return r1.ok ? rpc(u, "rendre_retrait", [s.r]) : r1;
+  };
+  let x = await essaie(U.saisie, "delete from reservations where id = $1", [s.r]);
+  ok(x.ok && x.n === 1, "un rôle sans le droit des nets supprime un service payé");
+  x = await remettre("saisie");
+  ok(x.ok && JSON.stringify(await nets()) === voulu, `remis par la même personne, avec son net payé : ${x.err || JSON.stringify(await nets())}`);
+  await essaie(U.saisie, "delete from reservations where id = $1", [s.r]);
+  await remettre("admin");
+  ok(JSON.stringify(await nets()) !== voulu, "le net d'avant ne passe pas à quelqu'un d'autre qui recrée la ligne");
+  await db.query("delete from reservations where id = $1", [s.r]);
+  const s3 = await service(S, p, a);
+  await effacerDossier(s3.d);
+  x = await revenirDossier(s3.d);
+  ok(x.ok && (await un("select count(*)::int n from reservations_nets where reservation_id = $1", [s3.r])).n === 1, "un dossier supprimé puis récupéré garde ses nets, une seule fois : " + (x.err || "ok"));
+  ok(!(await essaie(U.admin, "select liees from corbeille where table_name = 'retrait_service'")).ok, "personne ne lit ce qui est gardé");
+}
+
+console.log("== 3, 4 et 5. annuler une fusion rend tout ==");
+{
+  const G = await partenaire(T, { nom: "Chauffeur G" }), A = await partenaire(T, { nom: "Chauffeur A" });
+  await db.query("update partenaires set payer_avant_veille = true, payer_avant_veille_sauf = 'dimanche', checkin_passeport = 'X', tarif_zone = true, taxi_defaut = true where id = $1", [A]);
+  const u = (await un("insert into auth.users (email) values ('chauffeur@test') returning id")).id;
+  await db.query("update profils set organisation_id = $1, actif = true where user_id = $2", [ORG, u]);
+  await db.query("insert into partenaires_acces (user_id, partenaire_id) values ($1, $2)", [u, A]);
+  await regler(T, { taxi: { chauffeur_id: A } });
+  const a = await tarif(T, A, { net: 100 });
+  const s = await service(T, A, a);
+  await db.query("update dossiers set apporteur_id = null where id = $1", [s.d]);
+  await db.query("insert into taches (entite_id, partenaire_id, dossier_id, titre) values ($1, $2, $3, 'du dossier')", [T, A, s.d]);
+  await effacerDossier(s.d);
+  const dv = await devisDe(T, [{ id: "l1", kind: "ligne", partenaire_id: A, prestation_id: a, qte: 1 }, { id: "l2", kind: "ligne", partenaire_id: G, qte: 1 }]);
+  let r = await rpc("admin", "fusionner_partenaires", [G, A, false]);
+  ok(r.ok, "fusion : " + (r.err || "ok"));
+  ok((await lignesDe(dv.doc))[0].partenaire_id === G, "4. la ligne du devis désigne la fiche gardée");
+  const trace = r.val.corbeille;
+  r = await rpc("admin", "restaurer_catalogue", [trace]);
+  ok(r.ok && !r.val.garde_modifiee, "annulation : " + (r.err || "ok"));
+  ok((await un("select partenaire_id p from partenaires_acces where user_id = $1", [u])).p === A, "3. le compte chauffeur revient sur sa fiche");
+  const g = await un("select payer_avant_veille pav, payer_avant_veille_sauf s, checkin_passeport c, tarif_zone z, taxi_defaut t from partenaires where id = $1", [G]);
+  ok(!g.pav && g.s === "" && g.c === "" && !g.z && !g.t, "5. les réglages de la fiche gardée reviennent : " + JSON.stringify(g));
+  ok((await un("select valeur #>> '{taxi,chauffeur_id}' c from reglages where entite_id = $1", [T])).c === A, "5. le chauffeur par défaut aussi");
+  const lignes = await lignesDe(dv.doc);
+  ok(lignes[0].partenaire_id === A && lignes[1].partenaire_id === G, "4. seule la ligne qui citait la fiche retirée revient");
+  await revenirDossier(s.d);
+  ok((await lien(s.r)).p === A && (await un("select partenaire_id p from taches where dossier_id = $1", [s.d])).p === A, "5. le dossier de la corbeille revient avec la bonne fiche");
+
+  // Modifiée depuis : ce champ reste, les autres reviennent.
+  const H = await partenaire(S, { nom: "H1", notes: "avant" }), B = await partenaire(S, { nom: "B1", notes: "de B", contact: { zone: "Nord" } });
+  const t2 = (await rpc("admin", "fusionner_partenaires", [H, B, false])).val.corbeille;
+  await db.query("update partenaires set notes = 'récrites' where id = $1", [H]);
+  r = await rpc("admin", "restaurer_catalogue", [t2]);
+  const h = await un("select notes, contact from partenaires where id = $1", [H]);
+  ok(r.val.garde_modifiee && h.notes === "récrites" && !h.contact.zone, "5. un champ modifié depuis reste, le reste revient, et l'écran le dit");
+}
+
+console.log("== 6. fusions en chaîne ==");
+{
+  const H = await partenaire(S, { nom: "Chaîne H" }), G = await partenaire(S, { nom: "Chaîne G" }), A = await partenaire(S, { nom: "Chaîne A" });
+  await tarif(S, A, { net: 5 });
+  const t1 = (await rpc("admin", "fusionner_partenaires", [G, A, false])).val.corbeille;
+  const t2 = (await rpc("admin", "fusionner_partenaires", [H, G, false])).val.corbeille;
+  let r = await rpc("admin", "restaurer_catalogue", [t1]);
+  ok(!r.ok && /fusion_suite:Chaîne G/.test(r.err) && !(await un("select id from partenaires where id = $1", [A])) && !!(await un("select id from corbeille where id = $1", [t1])), "annuler la première d'abord est refusé, sans rien consommer : " + r.err);
+  await rpc("admin", "restaurer_catalogue", [t2]);
+  r = await rpc("admin", "restaurer_catalogue", [t1]);
+  ok(r.ok && (await un("select count(*)::int n from prestations where partenaire_id = $1", [A])).n === 1, "dans l'ordre inverse, les deux s'annulent : " + (r.err || "ok"));
+}
+
+console.log("== 7 et 10. annuler un changement d'entreprise rend tout ==");
+{
+  const p = await partenaire(T, { nom: "Parti par erreur", groupe: "transport", taxi: true });
+  const a = await tarif(T, p, { details: { genre: "g_propre" } });
+  const t = await trajet(T, p, 41);
+  await trajet(S, await partenaire(S, { nom: "Déjà là" }), 41);
+  await regler(T, { taxi: { chauffeur_id: p } });
+  const conv = await conversation({ e: T, p });
+  const banque = await contrepartie({ p });
+  let r = await transferer("admin", p, S, { apercu: true });
+  ok(r.ok && r.val.contreparties === 1, "10. l'aperçu compte les comptes bancaires appris");
+  r = await transferer("admin", p, S, { type: "mer", genres: { g_propre: null } });
+  ok(r.ok && !!r.val.annulation, "déplacée : " + (r.err || "ok"));
+  ok((await un("select partenaire_id p from banque_contreparties where id = $1", [banque])).p === null, "10. le compte bancaire appris ne la désigne plus");
+  ok((await un("select count(*)::int n from trajets where entite_id = $1 and numero = 41", [S])).n === 1, "10. le numéro de trajet déjà pris n'est pas doublé");
+  r = await rpc("admin", "annuler_transfert", [r.val.annulation]);
+  ok(r.ok, "annulé : " + (r.err || "ok"));
+  ok((await un("select details ->> 'genre' g from prestations where id = $1", [a])).g === "g_propre", "7. le genre revient");
+  ok((await un("select valeur #>> '{taxi,chauffeur_id}' c from reglages where entite_id = $1", [T])).c === p, "7. le chauffeur par défaut revient");
+  ok((await un("select partenaire_id p from whatsapp_conversations where id = $1", [conv])).p === p && (await un("select partenaire_id p from banque_contreparties where id = $1", [banque])).p === p, "7. les liens WhatsApp et banque reviennent");
+  const f = await un("select entite_id e, groupe, taxi_defaut t from partenaires where id = $1", [p]);
+  ok(f.e === T && f.groupe === "transport" && f.t === true && (await un("select numero n from trajets where id = $1", [t])).n === 41, "7. type, taxi par défaut et numéro de trajet aussi");
+}
+
+console.log("== 4. un devis en attente bloque le déplacement ==");
+{
+  const p = await partenaire(T, { nom: "Citée" }), a = await tarif(T, p, {}), p2 = await partenaire(T, { nom: "Autre" });
+  const dv = await devisDe(T, [{ id: "x1", kind: "ligne", partenaire_id: p, prestation_id: a, qte: 1 }]);
+  let r = await transferer("admin", p, S, { apercu: true });
+  ok(r.ok && codes(r.val.deplacer).includes("devis"), "la fiche citée ne se déplace pas");
+  r = await rpc("admin", "transferer_tarifs", [`{${a}}`, p2, false, "{}", true, true]);
+  ok(r.ok && codes(r.val.deplacer).includes("devis"), "ni son tarif, même dans la même entreprise");
+  await db.query("insert into reservations (entite_id, dossier_id, partenaire_id, ligne_id, libelle) values ($1, $2, null, 'x1', 'fait')", [T, dv.d]);
+  r = await transferer("admin", p, S, { apercu: true });
+  ok(r.ok && !codes(r.val.deplacer).includes("devis"), "le service créé, la ligne ne bloque plus");
+}
+
+console.log("== 8. fusion et données bancaires ==");
+{
+  const G = await partenaire(S, {}), A = await partenaire(S, {});
+  await prive(S, A, { compte: "999-AUTRE" });
+  let r = await rpc("sansnets", "fusionner_partenaires", [G, A, false]);
+  ok(!r.ok && /fusion:droit_nets/.test(r.err) && !(await un("select id from partenaires_prives where partenaire_id = $1", [G])), "sans le droit des nets, aucune donnée bancaire n'est écrite");
+  const t = (await rpc("admin", "fusionner_partenaires", [G, A, false])).val.corbeille;
+  r = await rpc("sansnets", "restaurer_catalogue", [t]);
+  ok(!r.ok && /corbeille:droit_nets/.test(r.err), "ni réécrite par l'annulation");
+  r = await rpc("sansnets", "fusionner_partenaires", [await partenaire(S, {}), await partenaire(S, {}), false]);
+  ok(r.ok, "sans données bancaires, la fusion reste permise : " + (r.err || "ok"));
+}
+
+console.log("== 9. « Annuler » un client supprimé rend tout ==");
+{
+  const c = (await un("insert into clients (entite_id, nom) values ($1, 'Souvenir') returning id", [S])).id;
+  await db.query("insert into agent_memoire (entite_id, client_id, texte) values ($1, $2, 'revient chaque année en décembre')", [S, c]);
+  const conv = await conversation({ e: S, c });
+  const banque = await contrepartie({ c });
+  const ligne = (await un("select to_jsonb(c) j from clients c where id = $1", [c])).j;
+  const journal = (await un("select count(*)::int n from agent_memoire_journal where client_id = $1", [c])).n;
+  let r = await essaie(U.admin, "delete from clients where id = $1", [c]);
+  ok(r.ok && !(await un("select 1 from agent_memoire where client_id = $1", [c])), "supprimé, sa mémoire part avec lui");
+  r = await essaie(U.admin, "insert into clients select * from jsonb_populate_record(null::clients, $1::jsonb)", [JSON.stringify(ligne)]);
+  if (r.ok) r = await rpc("admin", "rendre_retrait", [c]);
+  ok(r.ok && r.val === true, "remis : " + (r.err || "ok"));
+  ok((await un("select count(*)::int n from agent_memoire where client_id = $1", [c])).n === 1 && (await un("select count(*)::int n from agent_memoire_journal where client_id = $1", [c])).n === journal, "la mémoire et son journal reviennent");
+  ok((await un("select client_id c from whatsapp_conversations where id = $1", [conv])).c === c && (await un("select client_id c from banque_contreparties where id = $1", [banque])).c === c, "la conversation WhatsApp et le compte bancaire le désignent de nouveau");
+  await essaie(U.admin, "delete from clients where id = $1", [c]);
+  await essaie(U.admin, "insert into clients select * from jsonb_populate_record(null::clients, $1::jsonb)", [JSON.stringify(ligne)]);
+  ok(!(await un("select 1 from agent_memoire where client_id = $1", [c])), "réinsérer seul ne remet rien (l'annulation d'une fusion de l'assistant remet elle-même sa mémoire)");
+  ok((await rpc("sansnets", "rendre_retrait", [c])).val === false, "ni à une autre personne");
+  ok((await rpc("admin", "rendre_retrait", [c])).val === true && (await un("select count(*)::int n from agent_memoire where client_id = $1", [c])).n === 1, "puis la personne qui a supprimé reprend ce qui lui revient");
+  await db.exec("begin; select set_config('gestion.effacement', 'oui', true); delete from clients where id = '" + c + "'; commit;");
+  ok(!(await un("select 1 from corbeille where table_name = 'retrait_client' and ligne ->> 'id' = $1", [c])), "un effacement de personne ne garde rien");
+}
 
 console.log("== retours ==");
 horsEtatFinal("retours des migrations 340 à 343", 1);
 for (const f of ["retour-343-tarifs-en-lot.sql", "retour-342-fusion-partenaires.sql", "retour-341-transferer-catalogue.sql", "retour-340-corbeille-catalogue.sql"]) await db.exec(lire(f));
-ok(!(await un("select 1 from pg_proc where proname in ('transferer_partenaire', 'transferer_tarifs', 'fusionner_partenaires', 'restaurer_catalogue', 'corbeille_catalogue', 'tarifs_en_lot', 'archiver_catalogue')")), "les retours retirent tout");
+ok(!(await un("select 1 from pg_proc where proname in ('transferer_partenaire', 'transferer_tarifs', 'fusionner_partenaires', 'restaurer_catalogue', 'corbeille_catalogue', 'tarifs_en_lot', 'archiver_catalogue', 'annuler_transfert', 'devis_en_attente', 'services_lies', 'relier_services', 'changer_partenaire_corbeille', 'garder_retrait_service', 'garder_retrait_client', 'rendre_retrait')")), "les retours retirent tout");
 
 console.log(echecs ? `== ${echecs} ECHEC(S) ==` : "== tout est bon ==");
 process.exit(echecs ? 1 : 0);

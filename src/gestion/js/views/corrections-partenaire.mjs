@@ -23,6 +23,7 @@ const RAISONS = {
   taches_dossier: [N_("{n} tâche de dossier la concerne"), N_("{n} tâches de dossier la concernent")],
   releves: [N_("{n} relevé pour la fiduciaire la concerne"), N_("{n} relevés pour la fiduciaire la concernent")],
   corbeille: [N_("{n} dossier de la corbeille l'utilise"), N_("{n} dossiers de la corbeille l'utilisent")],
+  devis: [N_("{n} devis ou facture en attente s'en sert, sur une ligne sans réservation"), N_("{n} devis ou factures en attente s'en servent, sur des lignes sans réservation")],
 };
 export const raison = (b) => (RAISONS[b.code] ? pluriel(b.n, ...RAISONS[b.code]) : b.code === "compte_chauffeur" ? tr("un compte chauffeur y est rattaché") : messageRefusCorrection(new Error(`transfert:${b.code}`)));
 export const estDroit = (b) => String(b.code).startsWith("droit_");
@@ -117,14 +118,14 @@ export function ouvrirDeplacerPartenaire(p) {
         ...(copie && !copiable ? [h("ul", { class: "liste-regles" }, a.copier.map((b) => h("li", null, raison(b))))] : []),
         ...(copie && copiable ? [h("label", { class: "case", for: "cr-masquer" }, masquer, tr("Masquer la fiche dans {entreprise}", { entreprise: nomEntreprise(de) })), h("p", { class: "aide" }, tr("Les tâches et les conversations restent sur l'ancienne fiche."))] : []),
         ...(!copie && a.taches ? [h("p", { class: "aide" }, pluriel(a.taches, N_("{n} tâche part avec elle."), N_("{n} tâches partent avec elle.")))] : []),
-        ...(!copie && a.conversations ? [h("p", { class: "aide" }, pluriel(a.conversations, N_("{n} conversation WhatsApp d'une autre entreprise ne sera plus reliée à la fiche."), N_("{n} conversations WhatsApp d'une autre entreprise ne seront plus reliées à la fiche.")))] : [])
+        ...(!copie && a.conversations ? [h("p", { class: "aide" }, pluriel(a.conversations, N_("{n} conversation WhatsApp d'une autre entreprise ne sera plus reliée à la fiche."), N_("{n} conversations WhatsApp d'une autre entreprise ne seront plus reliées à la fiche.")))] : []),
+        ...(!copie && a.contreparties ? [h("p", { class: "aide" }, pluriel(a.contreparties, N_("{n} compte bancaire reconnu par la Banque ne sera plus relié à la fiche."), N_("{n} comptes bancaires reconnus par la Banque ne seront plus reliés à la fiche.")))] : [])
       );
     };
     bouton.addEventListener("click", async () => {
       erreur.textContent = "";
       const copier = copie;
       try {
-        const avant = { groupe: p.groupe, genres: Object.fromEntries(Object.entries(genres).filter(([, v]) => v).map(([k, v]) => [v, k])) };
         const r = await executer("transferer_partenaire", { p_partenaire: p.id, p_vers: vers, p_copier: copier, p_type: type.value, p_genres: genres, p_masquer: copier && masquer.checked });
         fermer();
         changerEntite(vers, { vers: `#/partenaire/${r.id}` });
@@ -132,7 +133,8 @@ export function ouvrirDeplacerPartenaire(p) {
           action: tr("Annuler"),
           faire: async () => {
             try {
-              await executer("transferer_partenaire", { p_partenaire: p.id, p_vers: de, p_type: avant.groupe || null, p_genres: avant.genres });
+              // La base a gardé l'état d'avant : genres, numéros de trajets, chauffeur par défaut et liens reviennent aussi.
+              await executer("annuler_transfert", { p_id: r.annulation });
               changerEntite(de, { vers: `#/partenaire/${p.id}` });
               toast(tr("Fiche revenue dans {entreprise}.", { entreprise: nomEntreprise(de) }));
             } catch (err) {

@@ -424,7 +424,7 @@ const INSTANT_RAISONS = {
 const INSTANT = {
   // Migrations 340, 341 et 343 (corriger ses erreurs) : la corbeille du catalogue garde 90 jours en temps absolu, comme celle des dossiers ; une
   // copie, un déplacement ou une modification en lot note l'heure de l'écriture.
-  archiver_catalogue: "purge", corbeille_catalogue: "purge", transferer_partenaire: "horodatage", transferer_tarifs: "horodatage", tarifs_en_lot: "horodatage",
+  archiver_catalogue: "purge", corbeille_catalogue: "purge", garder_retrait_service: "purge", garder_retrait_client: "purge", rendre_retrait: "purge", transferer_partenaire: "horodatage", transferer_tarifs: "horodatage", tarifs_en_lot: "horodatage",
   // Migration 244 : fenêtre de dix minutes, en temps absolu, qui regroupe les alertes d'un même compte.
   alerter_compte: "purge",
   // Migrations 270 et 271 (carte d'annulation de l'Assistant, défaire) : l'heure de la décision d'une carte et la fenêtre d'une heure pour défaire, en temps absolu.

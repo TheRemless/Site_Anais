@@ -885,7 +885,7 @@ export function creer() {
   };
 
   // Corriger ses erreurs : corbeille du catalogue, déplacer, fusionner, modifier en lot (migrations 340 à 343).
-  const corrections = methodesCorrections({ data: () => data, remplacer: (d) => (data = d), sauve: () => sauve(), uid, contexte: () => contexte(), journaliser: (...a) => journaliser(...a), utilisateur: () => utilisateur });
+  const corrections = methodesCorrections({ data: () => data, remplacer: (d) => (data = d), sauve: () => sauve(), uid, contexte: () => contexte(), journaliser: (...a) => journaliser(...a), utilisateur: () => utilisateur, remplirNets });
   return {
     mode: "demo",
     rpc: corrections.rpc,
@@ -2642,8 +2642,13 @@ export function creer() {
         for (const c of data.whatsapp_conversations || []) if (c.partenaire_id === id) c.partenaire_id = null;
       }
       // Comme la base (migration 186, on delete cascade) : la fiche emporte les souvenirs de l'assistant sur ce client et leur journal.
-      if (table === "clients") memoire().clientSupprime(id);
+      if (table === "clients") {
+        if (ligne) corrections.retirerClient(id);
+        memoire().clientSupprime(id);
+      }
+      if (table === "reservations" && ligne) corrections.retirerService(ligne);
       if (table === "dossiers") {
+        corrections.garderDossier(id);
         data.documents = data.documents.filter((d) => d.dossier_id !== id);
         data.paiements = data.paiements.filter((p) => p.dossier_id !== id);
         // Comme la base (migrations 265 et 267, on delete cascade) : un dossier supprimé emporte ses paiements retirés et la trace de ses annulations.
