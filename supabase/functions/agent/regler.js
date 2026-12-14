@@ -1797,7 +1797,7 @@ var FRAIS_DEBUT = new RegExp(`^\\s*(${MOTIF_FRAIS_PARC})`, "i");
 var FRAIS_PARC = new RegExp(MOTIF_FRAIS_PARC, "i");
 var TYPES_COMMISSION = { pourcent_vente: N_("% du prix de vente"), pourcent_net: N_("% du net"), fixe_personne: N_("Montant par personne"), fixe_reservation: N_("Montant par réservation"), vente_moins_net: N_("Prix de vente moins net") };
 var CHAMPS_VOUCHER = {
-  billet: ["de", "vers", "depart", "arrivee", "bateau", "embarquement", "checkin", "bagages", "remarques", "remarques_paiement"],
+  billet: ["de", "vers", "embarquement", "depart", "arrivee", "bateau", "checkin", "bagages", "remarques", "remarques_paiement"],
   bateau: ["hotel", "chambre", "type_tour", "bateau", "parc", "parc_texte", "remarques", "remarques_paiement"],
   // `type_trajet` : aller simple (drop-off) ou retour au point de départ (programme et durée à la place du drop-off, trajet-calc.mjs).
   transfert: ["type_trajet", "drop_off", "programme_trajet", "duree_h", "vol", "bagages", "sieges", "type_transfert", "remarques", "remarques_paiement"],

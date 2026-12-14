@@ -45,7 +45,7 @@ import { vuePourModele } from "./simulation-vue.js";
 import { NOM_OUTIL_VOUCHERS, OUTIL_VOUCHERS, criteresVouchers, trouverVouchers as trouverVouchersLus, vouchersPermis } from "./vouchers.js";
 import { NOMS_OUTILS_BANQUE, NOMS_OUTILS_COMPTA, NOMS_OUTILS_ECRITURE, OUTILS_BANQUE, executerBanque, peutLireBanque, droitsAReserver } from "./banque-lecture.js";
 import { CONSEILS_REFUS, NOTE_SOUVENIRS, origineRetenir, propre as propreMemoire, raisonRefus, demandeExplicite, tourAvecContenuExterne } from "./memoire.js";
-import { DROIT_ECRIRE, NOMS_OUTILS_GROUPES, carteAnnulation, carteMeteo, carteRappels, choisirServices, dateDuJour, retourAnnulation, retourMeteo } from "./groupes.js";
+import { DROIT_ECRIRE, NOMS_OUTILS_GROUPES, carteAnnulation, carteMeteo, carteRappels, choisirServices, dateDuJour, retourAnnulation, retourMeteo, modeTrajet } from "./groupes.js";
 import { NOM_OUTIL_LECTURE, lireDonnees, outilLecture, peutLireDonnees } from "./lecture.js";
 import { NOMS_OUTILS_PROCEDURES, consulterProcedure, outilsProcedures, proposerProcedure } from "./procedures.js";
 
@@ -257,7 +257,7 @@ const SERVICE = obj({
   ref: S("La référence du catalogue (P-… ou T-…) rendue par un outil, ou \"\" pour un service hors catalogue."),
   date: S("AAAA-MM-JJ ou \"\"."),
   heure_pickup: S("HH:MM, de préférence celle de planifier_course, ou \"\"."),
-  lieu_pickup: S("Hôtel ou point de prise en charge (nom de l'établissement), recopié de la conversation. Obligatoire pour un transfert : \"\" seulement s'il n'y est pas, et alors demande-le (avertissement pickup_a_verifier). Jamais deviné, jamais un lien."),
+  lieu_pickup: S("Hôtel ou point de prise en charge (nom de l'établissement), recopié de la conversation. Obligatoire pour un transfert : \"\" seulement s'il n'y est pas, et alors demande-le (avertissement pickup_a_verifier). Sauf un billet de bateau (trajet du catalogue par l'eau) : le pickup n'y est pas forcément compris, \"\" sans le demander. Jamais deviné, jamais un lien."),
   de: S("Lieu de départ d'un transfert, ou \"\". Jamais un lien."),
   vers: S("Lieu d'arrivée d'un transfert : le nom de l'établissement de dépose (celui d'un lien Google Maps lu, recopié tel que Google Maps l'affiche, sans traduction, transcription ni adresse), sinon la zone écrite. Obligatoire pour un transfert : \"\" seulement si la conversation ne la donne pas, et alors demande-la (avertissement dropoff_a_verifier). Jamais devinée, jamais un lien."),
   adultes: I("0 si inconnu."),
@@ -1873,7 +1873,10 @@ async function serviceDepuis(s, ctx, tapes, entiteDossier = null, memo = {}) {
   const deposeDistincte = !!texte(s.vers, 120) && texte(s.vers, 120) !== texte(s.lieu_pickup, 120);
   const unTourDit = !p && !t && !deposeDistincte && /\b(tours?|excursion\w*|day trip|full day|half day|journee|demi-journee|visite)\b/.test(sansAccents(String(s.texte || "")));
   const activite = estActivite({ p, t, fonctionnement, demandee: (s.activite === true || unTourDit) && !unTrajetDit });
-  const exiges = lieuxExigesService({ p, t, fonctionnement, activite });
+  // Billet de bateau (trajet du catalogue pas tout par la route, comme typeVoucherDeduit) : le pickup n'est pas forcément compris, et le
+  // trajet donne déjà ses deux bouts (Jérémy, 14.12.2026). Rien n'est exigé.
+  const billet = !!t && !estCourse(fonctionnement) && modeTrajet(t) !== "route";
+  const exiges = billet ? { pickup: false, dropoff: false } : lieuxExigesService({ p, t, fonctionnement, activite });
   // Hors catalogue, ou sans pickup exigé : la dépose est le pickup. Une excursion du catalogue en course aller-retour garde la dépose vide
   // (relecture de la PR 332).
   if (activite && (!p || !exiges.pickup) && !lieux.vers && lieux.lieu_pickup) lieux.vers = lieux.lieu_pickup;
@@ -1909,6 +1912,7 @@ async function serviceDepuis(s, ctx, tapes, entiteDossier = null, memo = {}) {
     // La remarque du voucher (details.remarques, vue par le client et le chauffeur) et la note interne (notes, jamais imprimée).
     ...remarquesDuService(s, memo, avert),
     ...(activite ? { activite: true } : {}),
+    ...(billet ? { billet: true } : {}),
     ...(aConfirmer ? { confirmer: true } : {}),
     ...(await partenaireHorsCatalogue(s, { p, t, ctx, entreprise, avert })),
     ...(await decisionsDeLaCarte(s, { p, t, ctx, entreprise, avert })),

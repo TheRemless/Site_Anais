@@ -383,6 +383,7 @@ var siegesBebeCarte = (s) => Math.max(0, Math.floor(Number(s && s.sieges_bebe) |
 var siegesDeCarte = (s) => ({ enfant: siegesCarte(s), bebe: siegesBebeCarte(s), aucun: !siegesCarte(s) && !siegesBebeCarte(s) && !!(s && s.sans_siege === true) });
 function lieuxExiges(s = {}, { prestations = [], taxi = false } = {}) {
   const o = s && s.offre;
+  if (s && s.billet === true && o && o.genre === "trajet") return { pickup: false, dropoff: false };
   const p = o && o.genre === "prestation" ? prestations.find((x) => x.id === o.id) || null : null;
   const course = s && s.entreprise ? s.entreprise === "taxi" : taxi;
   const transfertSur = !!o && (o.genre === "trajet" || !!(p && p.famille === "transfert"));
@@ -1757,7 +1758,7 @@ function participantsDuService(lignes) {
   return compteDe(l) !== "personnes" || l.libre || qte === p.adultes + p.enfants ? p : null;
 }
 var CHAMPS_VOUCHER = {
-  billet: ["de", "vers", "depart", "arrivee", "bateau", "embarquement", "checkin", "bagages", "remarques", "remarques_paiement"],
+  billet: ["de", "vers", "embarquement", "depart", "arrivee", "bateau", "checkin", "bagages", "remarques", "remarques_paiement"],
   bateau: ["hotel", "chambre", "type_tour", "bateau", "parc", "parc_texte", "remarques", "remarques_paiement"],
   // `type_trajet` : aller simple (drop-off) ou retour au point de départ (programme et durée à la place du drop-off, trajet-calc.mjs).
   transfert: ["type_trajet", "drop_off", "programme_trajet", "duree_h", "vol", "bagages", "sieges", "type_transfert", "remarques", "remarques_paiement"],
@@ -1765,7 +1766,7 @@ var CHAMPS_VOUCHER = {
   activite: ["hotel", "chambre", "type_tour", "programme", "heure_service", "remarques", "remarques_paiement"],
   location: ["hotel", "chambre", "retour_date", "retour_heure", "retour_lieu", "permis", "equipement", "caution", "conditions", "remarques", "remarques_paiement"]
 };
-var DU_TRAJET = ["de", "vers", "depart", "arrivee", "bateau"];
+var DU_TRAJET = ["de", "vers", "bateau"];
 var HORS_TRAJET_ROUTE = ["type_trajet", "programme_trajet", "duree_h", "sieges"];
 var champsVoucherDe = (type, { trajet = false } = {}) => (CHAMPS_VOUCHER[type] || []).filter((c) => !(trajet && (type === "billet" && DU_TRAJET.includes(c) || type === "transfert" && HORS_TRAJET_ROUTE.includes(c))));
 var bebesDemandes = (type, { trajet = false, bebes = 0 } = {}) => Number(bebes) > 0 || type === null || type === "billet" || trajet && type === "transfert";

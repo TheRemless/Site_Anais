@@ -580,7 +580,7 @@ export function moteurTexte(prestation) {
 // Quatre modèles : bateau, transfert, activité, location. Chacun a ses champs propres sur la réservation.
 // Cinq modèles : billet de bateau (trajets des compagnies), excursion en bateau, transfert terrestre, activité, location.
 export const CHAMPS_VOUCHER = {
-  billet: ["de", "vers", "depart", "arrivee", "bateau", "embarquement", "checkin", "bagages", "remarques", "remarques_paiement"],
+  billet: ["de", "vers", "embarquement", "depart", "arrivee", "bateau", "checkin", "bagages", "remarques", "remarques_paiement"],
   bateau: ["hotel", "chambre", "type_tour", "bateau", "parc", "parc_texte", "remarques", "remarques_paiement"],
   // `type_trajet` : aller simple (drop-off) ou retour au point de départ (programme et durée à la place du drop-off, trajet-calc.mjs).
   transfert: ["type_trajet", "drop_off", "programme_trajet", "duree_h", "vol", "bagages", "sieges", "type_transfert", "remarques", "remarques_paiement"],
@@ -588,9 +588,10 @@ export const CHAMPS_VOUCHER = {
   activite: ["hotel", "chambre", "type_tour", "programme", "heure_service", "remarques", "remarques_paiement"],
   location: ["hotel", "chambre", "retour_date", "retour_heure", "retour_lieu", "permis", "equipement", "caution", "conditions", "remarques", "remarques_paiement"],
 };
-// Un billet lié à un trajet de la base en tire le départ, l'arrivée, les horaires et le bateau : ces champs ne se demandent que pour un billet
+// Un billet lié à un trajet de la base en tire le départ, l'arrivée et le bateau : ces champs ne se demandent que pour un billet. Le quai et les
+// horaires du bateau restent modifiables (Jérémy, 14.12.2026) ; vides, ceux du trajet et de la fiche s'impriment. Les autres ne se demandent que pour
 // saisi à la main (partenaire ajouté sans trajet, Jérémy le 14.11.2026 : « un intitulé Route mais je ne vois pas où mettre le départ et l'arrivée »).
-const DU_TRAJET = ["de", "vers", "depart", "arrivee", "bateau"];
+const DU_TRAJET = ["de", "vers", "bateau"];
 // Un trajet du catalogue par la route (voucher de transfert depuis la PR 337) garde la règle de son ancien billet et celle de l'Assistant
 // (siegesRequisDuService, agent/outils.js) : pas de sièges exigés, pas de « retour au point de départ » (le trajet a ses deux bouts).
 // Décision de la relecture de la PR 337 (23.11.2026). Le nombre de bébés reste demandé (bebesDemandes).
@@ -1869,18 +1870,24 @@ export function contenuSansReservation(contenu, r, { nomPartenaire = () => "" } 
 // Ce qui manque ou reste à vérifier sur la réservation. Renvoie des codes ; l'écran les traduit. Un voucher peut être envoyé quand même, sauf s'il porte
 // « sans_lieu » (D20, 06.12.2026) : le lieu de pickup manque et rien ne s'imprimerait à sa place. « Rempli » veut dire au moins une lettre ou un chiffre (ni
 // espaces, ni tiret, ni caractère invisible). « lieu_adresse_client » (le voucher imprime l'hôtel de la fiche) reste un avertissement. Une location n'a pas de
-// pickup ; un billet ou une activité sans heure de pickup n'en imprime aucun : rien ne manque, « sans_heure » le dit. Une seule lecture pour tous les chemins.
+// pickup ; une activité sans heure de pickup n'en imprime aucun : rien ne manque, « sans_heure » le dit. Une seule lecture pour tous les chemins.
+// Billet de bateau (Jérémy, 14.12.2026) : le pickup à l'hôtel n'est pas forcément compris. Sans heure ni lieu, rien ne manque ; le voucher ne part
+// jamais bloqué. Une heure sans lieu est signalée (« heure_sans_lieu » : la ligne pickup ne s'imprime pas), un lieu sans heure aussi (« sans_heure »).
 export const lieuRenseigne = (v) => /[\p{L}\p{N}]/u.test(String(v ?? ""));
 export function controlesVoucher(r, client = {}, type = "") {
   const codes = [];
   if (r.statut !== "confirme") codes.push("non_confirmee");
   if (!r.date_service) codes.push("sans_date");
-  if (type !== "location") {
+  if (type === "billet") {
+    const heure = lieuRenseigne(r.heure_pickup);
+    const lieu = lieuRenseigne(r.lieu_pickup);
+    if (heure !== lieu) codes.push(heure ? "heure_sans_lieu" : "sans_heure");
+  } else if (type !== "location") {
     if (!lieuRenseigne(r.heure_pickup)) codes.push("sans_heure");
     // L'adresse d'une fiche partagée par une autre entreprise (ZTP) n'est pas un hôtel : le voucher n'a alors pas de lieu.
     if (!lieuRenseigne(r.lieu_pickup)) {
       if (lieuRenseigne(adresseHotel(client, r.entite_id))) codes.push("lieu_adresse_client");
-      else if (!((type === "billet" || type === "activite") && codes.includes("sans_heure"))) codes.push("sans_lieu");
+      else if (!(type === "activite" && codes.includes("sans_heure"))) codes.push("sans_lieu");
     }
   }
   // Retour au point de départ sans programme : le chauffeur ne saurait pas ce qui est prévu.
@@ -1889,6 +1896,8 @@ export function controlesVoucher(r, client = {}, type = "") {
 }
 // Le voucher est-il bloqué (D20) ? Vrai quand le lieu de pickup manque.
 export const voucherBloque = (r, client = {}, type = "") => controlesVoucher(r, client, type).includes("sans_lieu");
+// Un lieu de pickup qui nomme un point d'embarquement (« Saladan Pier ») peut servir de quai quand aucun autre n'est connu ; un hôtel, jamais.
+export const estLieuDEmbarquement = (v) => /\b(pier|jetty|quai|port|harbou?r|embarcad[eè]re|ponton)\b/i.test(String(v ?? ""));
 
 // ---- Feuille du jour ---------------------------------------------------------------------------------------------
 // Les réservations d'une date, par partenaire, pour le chauffeur ou le capitaine : heure, client, téléphone, hôtel, personnes, prestation.

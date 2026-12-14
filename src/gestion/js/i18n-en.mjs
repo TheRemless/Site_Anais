@@ -3153,7 +3153,10 @@ export const EN = {
   "Imprimé sur les vouchers quand le pickup est à cet hôtel.": "Printed on vouchers when the pickup is at this hotel.",
   "Sinon celle de la fiche client, si le pickup est à son hôtel.": "Otherwise the one on the client record, if the pickup is at their hotel.",
   "Heure de départ du bateau": "Boat departure time",
-  "Imprimée seulement si elle est remplie.": "Printed only when filled in.",
+  "Vide : celle du trajet du catalogue, s'il y en a un.": "Empty: the catalogue route's time, if there is one.",
+  "Vide : celle du trajet du catalogue, sinon rien ne s'imprime.": "Empty: the catalogue route's time, otherwise nothing is printed.",
+  "Facultatif pour un billet de bateau : seulement si le pickup est compris. Vide : aucun pickup sur le voucher.": "Optional on a boat ticket: only if pickup is included. Empty: no pickup on the voucher.",
+  "Heure de pickup sans lieu : le voucher n'imprime aucun pickup. Ajoutez le lieu si le pickup est compris.": "Pickup time without a place: the voucher prints no pickup. Add the place if pickup is included.",
   "Les lignes du service sont copiées sur le document, avec une réservation au même prestataire.": "The service lines are copied onto the document, with a booking with the same provider.",
   // Retour au point de départ (16.11.2026)
   "retour au départ": "back to the start",

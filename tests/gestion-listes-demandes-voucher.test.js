@@ -56,18 +56,22 @@ test("D20 l'hôtel de la fiche client : le voucher l'imprime, c'est un avertisse
   assert.equal(voucherBloque(sans, { ...CLIENT_SANS_HOTEL, adresse: "-" }, "transfert"), true);
 });
 
-test("D20 location : jamais de pickup exigé ; billet et activité : le lieu n'est exigé que si une heure de pickup est posée", () => {
+test("D20 location : jamais de pickup exigé ; activité : le lieu n'est exigé que si une heure de pickup est posée ; billet : jamais", () => {
   const sans = { ...RESA, lieu_pickup: "" };
   assert.deepEqual(controlesVoucher(sans, CLIENT_SANS_HOTEL, "location"), []);
   assert.equal(voucherBloque(sans, CLIENT_SANS_HOTEL, "location"), false);
-  for (const type of ["billet", "activite"]) {
-    // Un billet de ferry ou une activité sans prise en charge : le voucher n'imprime aucun pickup, rien ne manque.
-    assert.equal(voucherBloque({ ...sans, heure_pickup: "" }, CLIENT_SANS_HOTEL, type), false, `${type} sans heure ni lieu`);
-    assert.equal(voucherBloque({ ...sans, heure_pickup: "  " }, CLIENT_SANS_HOTEL, type), false, `${type} heure d'espaces`);
-    // Une heure sans lieu laisserait le client sans rendez-vous.
-    assert.equal(voucherBloque(sans, CLIENT_SANS_HOTEL, type), true, `${type} avec une heure`);
-    assert.equal(voucherBloque(RESA, CLIENT_SANS_HOTEL, type), false, `${type} avec heure et lieu`);
-  }
+  // Une activité sans prise en charge : le voucher n'imprime aucun pickup, rien ne manque.
+  assert.equal(voucherBloque({ ...sans, heure_pickup: "" }, CLIENT_SANS_HOTEL, "activite"), false, "activité sans heure ni lieu");
+  assert.equal(voucherBloque({ ...sans, heure_pickup: "  " }, CLIENT_SANS_HOTEL, "activite"), false, "activité, heure d'espaces");
+  assert.equal(voucherBloque(sans, CLIENT_SANS_HOTEL, "activite"), true, "activité avec une heure");
+  assert.equal(voucherBloque(RESA, CLIENT_SANS_HOTEL, "activite"), false, "activité avec heure et lieu");
+  // Billet de bateau (Jérémy, 14.12.2026) : le pickup n'est pas forcément compris, le voucher part toujours.
+  assert.equal(voucherBloque(sans, CLIENT_SANS_HOTEL, "billet"), false, "billet avec une heure, sans lieu");
+  assert.deepEqual(controlesVoucher(sans, CLIENT_SANS_HOTEL, "billet"), ["heure_sans_lieu"]);
+  assert.deepEqual(controlesVoucher(sans, CLIENT_AVEC_HOTEL, "billet"), ["heure_sans_lieu"], "l'hôtel de la fiche ne s'imprime pas sur un billet");
+  assert.deepEqual(controlesVoucher({ ...sans, heure_pickup: "" }, CLIENT_SANS_HOTEL, "billet"), []);
+  assert.deepEqual(controlesVoucher({ ...RESA, heure_pickup: "" }, CLIENT_SANS_HOTEL, "billet"), ["sans_heure"], "un lieu sans heure se signale");
+  assert.deepEqual(controlesVoucher(RESA, CLIENT_SANS_HOTEL, "billet"), []);
   assert.equal(voucherBloque({ ...sans, heure_pickup: "" }, CLIENT_SANS_HOTEL, "transfert"), true, "un transfert a toujours une prise en charge");
   assert.equal(voucherBloque({ ...sans, heure_pickup: "" }, CLIENT_SANS_HOTEL, "bateau"), true, "un tour en bateau imprime toujours son pickup");
   assert.equal(voucherBloque({ ...sans, heure_pickup: "08:00" }, CLIENT_SANS_HOTEL, "location"), false);
@@ -85,8 +89,8 @@ test("D20 taxi, plusieurs services, anglais : chaque service se juge seul, le bl
   ];
   assert.deepEqual(dossier.filter((r) => voucherBloque(r, CLIENT_SANS_HOTEL, "transfert")).map((r) => r.id), ["r2", "r3"], "le blocage d'un service n'en bloque pas un autre");
   assert.deepEqual(controlesVoucher({ ...course, heure_pickup: "", date_service: null }, CLIENT_SANS_HOTEL, "transfert"), ["sans_date", "sans_heure", "sans_lieu"]);
-  assert.deepEqual(controlesVoucher({ ...course, heure_pickup: "", lieu_pickup: "" }, CLIENT_SANS_HOTEL, "billet"), ["sans_heure"], "billet sans heure ni lieu : aucune prise en charge imprimée, rien ne manque");
-  assert.deepEqual(controlesVoucher({ ...course, lieu_pickup: "" }, CLIENT_SANS_HOTEL, "billet"), ["sans_lieu"], "une heure sans lieu manque");
+  assert.deepEqual(controlesVoucher({ ...course, heure_pickup: "", lieu_pickup: "" }, CLIENT_SANS_HOTEL, "billet"), [], "billet sans heure ni lieu : rien ne manque");
+  assert.deepEqual(controlesVoucher({ ...course, lieu_pickup: "" }, CLIENT_SANS_HOTEL, "billet"), ["heure_sans_lieu"], "une heure sans lieu se signale sans bloquer");
 });
 
 // ---- D19 : « Prévenu par l'hôtel » garde l'alerte --------------------------------------------------------------------------------------------
@@ -136,7 +140,7 @@ test("D20 la demande dit le lieu manquant seulement si son voucher en exigera un
   assert.equal(lieuExigePourDemande(d({ produit_id: "scuba-diving" })), false, "activité sans heure");
   assert.equal(lieuExigePourDemande(d({ produit_id: "scuba-diving", heure: "08:30" })), true, "activité avec une heure");
   assert.equal(lieuExigePourDemande(d({ produit_id: "speedboat-ferry" })), false, "billet sans heure");
-  assert.equal(lieuExigePourDemande(d({ produit_id: "speedboat-ferry", heure: "08:30" })), true);
+  assert.equal(lieuExigePourDemande(d({ produit_id: "speedboat-ferry", heure: "08:30" })), false, "billet : le pickup n'est pas forcément compris");
   assert.equal(lieuExigePourDemande(d({ produit_id: "shared-minivan" })), true, "transfert");
   assert.equal(lieuExigePourDemande(d({ produit_id: "krabi-airport-koh-lanta", heure: "14:30" })), true, "taxi");
   assert.equal(lieuExigePourDemande(d({ produit_id: "produit-inconnu" })), true);

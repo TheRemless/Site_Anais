@@ -6,7 +6,7 @@ import { etat, reglages, entiteActive, imprimer, nomPartenaire, partenaireDe, re
 import { voucherExempleDonnees } from "../exemples.mjs";
 import { h, toast } from "../ui.mjs";
 import { formatDate, montantEnDevise, aujourdhui } from "../calc.mjs";
-import { rolesDuService, optionsVoucher as optionsVoucherEn, typeVoucherDeduit, modeleChoisi, numeroVoucher, numerosVouchers, paiementDuService, montantParc, aPayerLeJour, statutReservation, statutEmpreinte, remarquePaiementImprimee, prixParPersonneVoucher, hebergementVoucher, empreinteVoucher, voucherFige, valeursFigees, SANS_VOUCHER, estPrive, ramassagePartage, fraisDeParc, typeTransfert, remplirGabarit, embarcadereFiche, estTarifZone, estPickupHotel, bateauEtQuai, horairesTexte, dureeTexte, nbJoursLocation, categorieVehicule, moteurTexte, pickupDepuisLibelle, dropOffDepuisLibelle, tarifParc, destinationPasseport, consigneCheckin, consigneCheckinFiche } from "../operations-calc.mjs";
+import { rolesDuService, optionsVoucher as optionsVoucherEn, typeVoucherDeduit, modeleChoisi, numeroVoucher, numerosVouchers, paiementDuService, montantParc, aPayerLeJour, statutReservation, statutEmpreinte, remarquePaiementImprimee, prixParPersonneVoucher, hebergementVoucher, empreinteVoucher, voucherFige, valeursFigees, SANS_VOUCHER, estPrive, ramassagePartage, fraisDeParc, typeTransfert, remplirGabarit, embarcadereFiche, estTarifZone, estPickupHotel, bateauEtQuai, horairesTexte, dureeTexte, nbJoursLocation, categorieVehicule, moteurTexte, pickupDepuisLibelle, dropOffDepuisLibelle, tarifParc, destinationPasseport, consigneCheckin, consigneCheckinFiche, estLieuDEmbarquement, lieuRenseigne } from "../operations-calc.mjs";
 import { lignesChampsVoucher } from "../genres-service-calc.mjs";
 import { libelleClient, modeEn, estLigneOption } from "../partenaires-calc.mjs";
 import { estTaxi, estBookingSecret, estBookingConfirmation, volDejaDans } from "../taxi-calc.mjs";
@@ -373,8 +373,9 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
   // et un libellé « A → B ». L'heure de pickup n'est jamais prise pour l'heure de départ du bateau quand le pickup s'imprime à part.
   const dBillet = { de: lc(dt.de || (trajet && trajet.de) || pickupDepuisLibelle(r, p, trajet)), vers: lc(dt.vers || (trajet && trajet.vers) || dropOffDepuisLibelle(r, p)), depart: dt.depart || (trajet && trajet.depart) || (trajet ? r.heure_pickup || "" : ""), arrivee: dt.arrivee || (trajet && trajet.arrivee) || "", mode: dt.bateau || (trajet && trajet.mode ? (traduit ? modeEn(trajet.mode) : trajet.mode) : "") };
   // Embarcadère et check-in : la saisie, puis la fiche de la compagnie (audit n° 48), puis les consignes écrites dans l'outil.
-  const embarquement = dt.embarquement || (traduit ? embarcadereFiche(compagnie, dBillet.de) : embarcadereBrut(compagnie, dBillet.de)) || (trajet ? r.lieu_pickup || "" : "");
-  const pickupInclus = !!(r.heure_pickup || r.lieu_pickup) && (!!trajet || !!r.lieu_pickup);
+  const embarquement = dt.embarquement || (traduit ? embarcadereFiche(compagnie, dBillet.de) : embarcadereBrut(compagnie, dBillet.de)) || (trajet && estLieuDEmbarquement(r.lieu_pickup) ? r.lieu_pickup : "");
+  // La ligne « Pickup » d'un billet ne s'imprime qu'avec un lieu : le pickup n'est pas forcément compris (Jérémy, 14.12.2026).
+  const pickupInclus = lieuRenseigne(r.lieu_pickup);
   // Quand la compagnie vient chercher le client à l'hôtel, pas de comptoir : il doit être prêt dans le hall.
   const checkin = dt.checkin || (estPickupHotel(embarquement) || (!trajet && !embarquement && r.lieu_pickup) ? t("lobby") : consigneDuVoucher(compagnie || partenaireDe(r.partenaire_id), dBillet, regl.destinations_passeport, langue, t));
   const bq = traduit ? bateauEtQuai(p) : L.bateauBrut(p && p.details && p.details.bateau);

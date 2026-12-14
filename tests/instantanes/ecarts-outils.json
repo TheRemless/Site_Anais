@@ -10,5 +10,6 @@
   ["(client ou Nani)", "(client ou l'équipe)"],
   ["écrite par le client ou par Nani, jamais", "écrite par le client ou par l'équipe, jamais"],
   ["un prix écrit par Nani à un client", "un prix écrit par l'équipe à un client"],
-  ["les promesses de Nani dont", "les promesses de l'équipe dont"]
+  ["les promesses de Nani dont", "les promesses de l'équipe dont"],
+  ["alors demande-le (avertissement pickup_a_verifier).", "alors demande-le (avertissement pickup_a_verifier). Sauf un billet de bateau (trajet du catalogue par l'eau) : le pickup n'y est pas forcément compris, \"\" sans le demander."]
 ]

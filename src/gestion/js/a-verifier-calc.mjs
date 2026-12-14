@@ -5,7 +5,7 @@
 // ni de net ou de commission : Mr. Brown n'est pas payé par l'agence et sa commission se saisit le lendemain).
 // `reglage` : les réglages de l'écran (reglages.a_verifier), voir `reglageAVerifier`.
 import { uniteManquante } from "./partenaires-calc.mjs";
-import { ecartReservation, estFraisDeParc, hotelEtChambre, dateTexte } from "./operations-calc.mjs";
+import { ecartReservation, estFraisDeParc, hotelEtChambre, dateTexte, typeVoucher, lieuRenseigne } from "./operations-calc.mjs";
 
 // Les contrôles, dans l'ordre de l'écran. Chacun peut être coupé dans les réglages de l'écran (17.11.2026, audit section 2).
 export const CONTROLES = [
@@ -91,7 +91,7 @@ const traduireParDefaut = (texte, vars = {}) => String(texte).replace(/\{(\w+)\}
 
 // `entiteId` : l'entreprise vérifiée. Ses écrans lisent aussi les fiches clients d'une autre entreprise que ses dossiers utilisent (fiches
 // partagées, migration 46) : celles-ci se vérifient dans leur entreprise, jamais ici.
-export function aVerifier(db, { droits = {}, aujourdhui = "", tr = traduireParDefaut, taxi = false, reglage = null, entiteId = null } = {}) {
+export function aVerifier(db, { droits = {}, aujourdhui = "", tr = traduireParDefaut, taxi = false, reglage = null, entiteId = null, genres = [] } = {}) {
   const regle = reglageAVerifier(reglage);
   const coupes = new Set(regle.desactives);
   const telephonesDe = (p) => ((p && p.contact && p.contact.telephones) || []).filter((t) => String(t.numero || "").replace(/\D/g, "").length >= regle.chiffres_telephone);
@@ -144,8 +144,12 @@ export function aVerifier(db, { droits = {}, aujourdhui = "", tr = traduireParDe
   const proches = aVenir.filter((r) => r.date_service <= limite);
   const service = (r) => ({ id: r.id, lien: `#/dossier/${r.dossier_id}`, texte: `${dossiers.get(r.dossier_id).ref || ""} · ${r.libelle || ""}`, detail: [dateTexte(r.date_service), nomClient(clientDuDossier.get(r.dossier_id))].filter(Boolean).join(" · ") });
   const parDate = (a, b) => String(a.date_service).localeCompare(String(b.date_service));
-  ajouter("services_sans_heure", "dossiers", false, proches.filter((r) => !String(r.heure_pickup || "").trim()).sort(parDate).map(service));
-  ajouter("services_sans_lieu", "dossiers", false, proches.filter((r) => !hotelEtChambre(clientDuDossier.get(r.dossier_id) || {}, r).hotel).sort(parDate).map(service));
+  // Un billet de bateau sans lieu de pickup n'a rien qui manque : le pickup n'est pas forcément compris (Jérémy, 14.12.2026).
+  const parId = (table, id) => (id && (db[table] || []).find((x) => x.id === id)) || null;
+  const billetSansPickup = (r) => !lieuRenseigne(r.lieu_pickup) && typeVoucher(r, parId("prestations", r.prestation_id), parId("partenaires", r.partenaire_id), parId("trajets", r.trajet_id), genres) === "billet";
+  const avecPickup = proches.filter((r) => !billetSansPickup(r));
+  ajouter("services_sans_heure", "dossiers", false, avecPickup.filter((r) => !String(r.heure_pickup || "").trim()).sort(parDate).map(service));
+  ajouter("services_sans_lieu", "dossiers", false, avecPickup.filter((r) => !hotelEtChambre(clientDuDossier.get(r.dossier_id) || {}, r).hotel).sort(parDate).map(service));
   // Prix vide, pas à zéro : une prestation offerte vaut 0 (décision du 17.11.2026).
   ajouter("services_sans_prix", "dossiers", false, aVenir.filter((r) => r.montant_vente === null || r.montant_vente === undefined || r.montant_vente === "").sort(parDate).map(service));
   if (droits.nets && !taxi) {

@@ -45,7 +45,8 @@ test("R383-09 : privé et partagé se lisent sur des mots entiers, jamais « non
 test("R383-02 : sans lieu de ramassage, ou au quai, l'heure reste ferme (billet compris)", async () => {
   const sans = await rendre("excursions", "billet_partage_sans_pickup");
   assert.ok(!autour(sans), JSON.stringify(lignesPickup(sans)));
-  assert.ok(sans.voucher.includes("Hotel Pickup: at 08:00"), sans.voucher.join(" | "));
+  // Billet sans lieu de pickup (14.12.2026) : aucune ligne pickup.
+  assert.ok(!sans.voucher.some((l) => l.startsWith("Hotel Pickup")), sans.voucher.join(" | "));
   for (const quai of ["Saladan Pier", "Quai de Koh Exemple", "Exemple Jetty", "Port de Koh Exemple"]) {
     const r = await rendre("excursions", "billet_partage_pickup", { lieu_pickup: quai });
     assert.ok(!autour(r), `${quai} : ${JSON.stringify(lignesPickup(r))}`);
