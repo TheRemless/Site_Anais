@@ -49,6 +49,8 @@ const ERREURS = {
   nets_invisibles: N_("Le relevé déjà importé concerne un service dont vous ne voyez pas les prix nets. Rien n'a été remplacé. Une personne qui les voit peut le faire."),
   mot_de_passe_manquant: N_("Le fichier est protégé par un mot de passe : posez-le d'abord dans Comptes."),
   mot_de_passe: N_("Le mot de passe enregistré pour ce compte n'ouvre pas ce fichier. Corrigez-le dans Comptes."),
+  secret_illisible: N_("Le mot de passe enregistré ne peut plus être relu : saisissez-le de nouveau dans Comptes."),
+  pdf_protege_trop_gros: N_("PDF protégé trop gros : 3 Mo au plus. Utilisez l'export Excel."),
   format: N_("Ce fichier n'est pas un export Excel de la banque (.xls) ni un PDF."),
   xlsx_chiffre: N_("Ce fichier Excel récent est chiffré : exportez le relevé au format .xls ou en PDF."),
   chiffrement_non_pris: N_("Le chiffrement de ce fichier n'est pas pris en charge : exportez le relevé en PDF."),

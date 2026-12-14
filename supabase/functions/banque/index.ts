@@ -22,7 +22,7 @@ import { ErreurReleve, bloquants, controlerReleve, empreinteMouvement, lireRelev
 import { MODELE, MAX_MOUVEMENTS_IA, cleRefus, dejaRapproche, resteDesMouvements, couplesValides, serviceActif, ligneJournal, lireReponse, parametresAppel, preparerCandidats, promptRapprochement, reglesDuCode, validerRapprochement } from "./rapprocher.js";
 import { choisirSouvenirs } from "../agent/memoire.js";
 import { grilleDepuisPdf, parametresPdf } from "./pdf.js";
-import { ErreurPdf, ouvrirPdf, versBase64 } from "./pdf-ouvrir.js";
+import { ErreurPdf, estProtege, ouvrirPdf, versBase64 } from "./pdf-ouvrir.js";
 import { chiffrerMotDePasse, cleDepuis, dechiffrerMotDePasse, motDePasseValide, sceller } from "./secret.js";
 
 const ACTIONS = ["mot_de_passe", "lire", "importer", "rapprocher"];
@@ -204,19 +204,21 @@ Deno.serve(async (req) => {
         lignes = recue.grille.map((l: unknown[]) => (Array.isArray(l) ? l.map((c) => String(c ?? "")) : []));
       } else {
         if (!anthropicCle) return { erreur: "non_configure", statut: 503 };
-        const secret = await motDePasse();
-        if (secret.illisible) return { erreur: "secret_illisible", statut: 500 };
-        // Un PDF protégé s'ouvre avant tout : un mot de passe refusé ne réserve rien sur le quota.
+        // Un PDF protégé s'ouvre avant tout : un mot de passe refusé ne réserve rien sur le quota. Un PDF libre ne dépend pas du mot de
+        // passe enregistré ; un secret illisible n'empêche pas d'ouvrir un PDF dont seuls les droits sont verrouillés.
+        const secret: { mdp?: string; illisible?: boolean } = estProtege(octets) ? await motDePasse() : {};
         let ouvert: Uint8Array;
         try {
           ouvert = await ouvrirPdf(octets, secret.mdp);
         } catch (e) {
-          if (e instanceof ErreurPdf) return { erreur: e.code, statut: 400 };
-          throw e;
+          if (!(e instanceof ErreurPdf)) throw e;
+          if (secret.illisible && e.code === "mot_de_passe_manquant") return { erreur: "secret_illisible", statut: 500 };
+          return { erreur: e.code, statut: 400 };
         }
+        const donnees = ouvert === octets ? demande.fichier : versBase64(ouvert);
         const refus = await controlerBudget();
         if (refus) return { reponse: refus };
-        const { lu } = await appelerClaude("banque_pdf", parametresPdf(ouvert === octets ? demande.fichier : versBase64(ouvert), MODELE));
+        const { lu } = await appelerClaude("banque_pdf", parametresPdf(donnees, MODELE));
         if (!lu.ok) return { erreur: `pdf_${lu.statut}`, statut: 502 };
         lignes = grilleDepuisPdf(lu.valeur);
       }

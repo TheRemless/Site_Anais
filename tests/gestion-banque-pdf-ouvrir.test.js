@@ -1,6 +1,7 @@
 // Banque : un relevé PDF protégé par mot de passe (14.12.2026). L'API ne lit pas un PDF verrouillé : la fonction l'ouvre avec le mot de passe
 // du compte avant la lecture. Fichiers d'essai inventés, verrouillés par pypdf (un autre outil que celui qui les ouvre) :
-// mot de passe « secret123 » ; proprio-seul.pdf n'a qu'un mot de passe de droits, il s'ouvre sans rien.
+// mot de passe « secret123 » ; proprio-seul.pdf n'a qu'un mot de passe de droits, il s'ouvre sans rien. xref-flux.pdf (table de renvois en flux,
+// objets groupés : PDF 1.5 et plus) vient de @cantoo/pdf-lib, pypdf ne l'écrit pas.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -67,6 +68,28 @@ test("un PDF verrouillé abîmé est refusé sans planter", async () => {
   await assert.rejects(ouvrirPdf(new TextEncoder().encode("%PDF-1.7\ntrailer << /Encrypt 9 0 R >>\n"), "secret123"), (e) => /^pdf_protege$|^mot_de_passe/.test(e.code));
 });
 
+test("table de renvois en flux : la copie ouverte ne garde aucune trace du verrou", async () => {
+  const { ouvrirPdf } = await MOD();
+  const ferme = fichier("xref-flux");
+  assert.ok(Buffer.from(ferme).includes("/XRef") && Buffer.from(ferme).includes("/Encrypt"));
+  const ouvert = await ouvrirPdf(ferme, "secret123");
+  for (const trace of ["/Encrypt", "/Standard\n", "/XRef\n/Size 13"]) assert.equal(Buffer.from(ouvert).includes(trace), false, trace);
+  assert.match(textes(ouvert), /ENDING BALANCE 2,500\.50/);
+});
+
+test("un PDF verrouillé de plus de 3 Mo est refusé avant d'être ouvert ; libre, il passe", async () => {
+  const { ouvrirPdf, MAX_OCTETS_PROTEGE } = await MOD();
+  const gros = (source) => Buffer.concat([Buffer.from(source), Buffer.alloc(MAX_OCTETS_PROTEGE, 32)]);
+  await assert.rejects(ouvrirPdf(new Uint8Array(gros(fichier("AES-128"))), "secret123"), (e) => e.code === "pdf_protege_trop_gros");
+  const libre = new Uint8Array(gros(fichier("clair")));
+  assert.equal(await ouvrirPdf(libre, undefined), libre);
+});
+
+test("l'écran a un texte pour chaque refus propre au PDF protégé", () => {
+  const vue = fs.readFileSync(path.join(__dirname, "../src/gestion/js/views/banque.mjs"), "utf8");
+  for (const code of ["secret_illisible", "pdf_protege_trop_gros"]) assert.match(vue, new RegExp(`^  ${code}: N_\\(`, "m"), code);
+});
+
 test("base64 d'un gros fichier : identique à celui de Node", async () => {
   const { versBase64 } = await MOD();
   const octets = new Uint8Array(300_001).map((_, i) => (i * 31) % 256);
@@ -75,7 +98,13 @@ test("base64 d'un gros fichier : identique à celui de Node", async () => {
 
 test("la fonction ouvre le PDF avant de réserver le quota, et c'est la copie ouverte qui part à la lecture", () => {
   const branche = INDEX.slice(INDEX.indexOf("if (estPdf)"), INDEX.indexOf('source = "pdf"'));
-  assert.ok(branche.indexOf("await ouvrirPdf(octets") >= 0);
-  assert.ok(branche.indexOf("await ouvrirPdf(octets") < branche.indexOf("await controlerBudget()"), "un mot de passe refusé ne doit rien réserver");
-  assert.match(branche, /parametresPdf\(ouvert === octets \? demande\.fichier : versBase64\(ouvert\), MODELE\)/);
+  const rang = (bout) => {
+    assert.ok(branche.includes(bout), bout);
+    return branche.indexOf(bout);
+  };
+  assert.ok(rang("await ouvrirPdf(octets") < rang("await controlerBudget()"), "un mot de passe refusé ne doit rien réserver");
+  assert.ok(rang("versBase64(ouvert)") < rang("await controlerBudget()"), "rien de lourd entre la réservation et l'appel");
+  assert.match(branche, /parametresPdf\(donnees, MODELE\)/);
+  // Un PDF sans verrou ne dépend pas du mot de passe enregistré (relecture du 14.12.2026) : il n'est lu que pour un PDF protégé.
+  assert.ok(rang("estProtege(octets)") < rang("await motDePasse()"));
 });

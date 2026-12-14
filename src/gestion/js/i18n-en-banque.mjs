@@ -43,6 +43,8 @@ export const EN_BANQUE = {
   "Le relevé déjà importé concerne un service dont vous ne voyez pas les prix nets. Rien n'a été remplacé. Une personne qui les voit peut le faire.": "The statement already imported concerns a service whose net price you cannot see. Nothing was replaced. Someone who can see it may do it.",
   "Le fichier est protégé par un mot de passe : posez-le d'abord dans Comptes.": "The file is password-protected: set the password in Accounts first.",
   "Le mot de passe enregistré pour ce compte n'ouvre pas ce fichier. Corrigez-le dans Comptes.": "The password saved for this account does not open this file. Correct it in Accounts.",
+  "Le mot de passe enregistré ne peut plus être relu : saisissez-le de nouveau dans Comptes.": "The saved password can no longer be read: enter it again in Accounts.",
+  "PDF protégé trop gros : 3 Mo au plus. Utilisez l'export Excel.": "Protected PDF too large: 3 MB at most. Use the Excel export.",
   "Ce fichier n'est pas un export Excel de la banque (.xls) ni un PDF.": "This file is neither the bank's Excel export (.xls) nor a PDF.",
   "Ce fichier Excel récent est chiffré : exportez le relevé au format .xls ou en PDF.": "This recent Excel file is encrypted: export the statement as .xls or PDF.",
   "Le chiffrement de ce fichier n'est pas pris en charge : exportez le relevé en PDF.": "This file's encryption is not supported: export the statement as PDF.",

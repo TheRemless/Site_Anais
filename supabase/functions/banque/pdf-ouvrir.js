@@ -10,8 +10,12 @@ export class ErreurPdf extends Error {
   }
 }
 
+// Ouvrir un PDF le charge en entier plusieurs fois en mémoire : à 8 Mo, la fonction dépasse ses 256 Mo (mesuré le 14.12.2026). Un relevé
+// ordinaire pèse quelques centaines de Ko.
+export const MAX_OCTETS_PROTEGE = 3 * 1024 * 1024;
+
 // Un PDF protégé porte toujours /Encrypt en clair dans sa fin de fichier.
-const protege = (octets) => {
+export const estProtege = (octets) => {
   const mot = [0x2f, 0x45, 0x6e, 0x63, 0x72, 0x79, 0x70, 0x74];
   for (let i = octets.indexOf(mot[0]); i >= 0; i = octets.indexOf(mot[0], i + 1)) if (mot.every((c, j) => octets[i + j] === c)) return true;
   return false;
@@ -20,11 +24,16 @@ const protege = (octets) => {
 // Rend les octets tels quels si le PDF est libre, sinon une copie sans verrou. Le mot de passe vide ouvre un PDF dont seuls les droits
 // (impression, copie) sont verrouillés.
 export async function ouvrirPdf(octets, mdp) {
-  if (!protege(octets)) return octets;
+  if (!estProtege(octets)) return octets;
+  if (octets.length > MAX_OCTETS_PROTEGE) throw new ErreurPdf("pdf_protege_trop_gros");
   for (const password of mdp ? [mdp, ""] : [""]) {
     try {
       const doc = await PDFDocument.load(octets, { password, updateMetadata: false });
-      return await doc.save();
+      // Seules les pages sont recopiées dans un document neuf : enregistré tel quel, le PDF garderait le dictionnaire du verrou et l'ancienne
+      // table de renvois (PDF 1.5 et plus), qui le cite encore.
+      const neuf = await PDFDocument.create({ updateMetadata: false });
+      for (const page of await neuf.copyPages(doc, doc.getPageIndices())) neuf.addPage(page);
+      return await neuf.save();
     } catch (e) {
       if (!/password/i.test(String(e?.message))) throw new ErreurPdf("pdf_protege");
     }
