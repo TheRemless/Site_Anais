@@ -78,6 +78,7 @@ const REFUS = {
   rien_ne_change: () => tr("C'est déjà réglé ainsi."),
   existe_deja: () => tr("Cela existe déjà."),
   prix_non_tape: () => tr("Écrivez le montant dans votre message."),
+  prix_de_groupe: () => tr("Ce tarif a des prix de groupe qui passent devant : changez-les sur la fiche du tarif, avec la période."),
 };
 
 // { evenement } : ce que la démonstration montre. null : ce n'est pas une demande de réglage.

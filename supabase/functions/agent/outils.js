@@ -2746,7 +2746,9 @@ export async function executer(nom, entree, ctx, memo) {
       return { contenu: { rien_n_est_cree: true, simulation: v.simulation, ...(v.faits.length ? { controles: ditsAuModele(v.faits) } : {}), ...(notes.length ? { notes } : {}), ...(avert.length ? { avertissements: avert } : {}) } };
     }
     if (regler) {
-      const r = await ctx.regler.executer(nom, entree, memo);
+      // Du contenu d'un tiers dans cette discussion (WhatsApp, pièce jointe) : aucun texte pour les clients n'en sort (agent-outil-regler.mjs).
+      const externe = !!(memo.boiteLue || ctx.lieeWhatsApp || (ctx.fichiers || []).length || tourAvecContenuExterne(ctx.historique || []));
+      const r = await ctx.regler.executer(nom, entree, { ...memo, externe });
       if (r.resultat) {
         if (memo.internes) collecterInternes(r.resultat, memo.internes);
         return { contenu: r.resultat, erreur: !!r.resultat.erreur };

@@ -16,7 +16,12 @@ const paginer = async (requete) => {
   }
   return lignes;
 };
-const COLONNES_TARIFS = "id, libelle, libelle_en, groupe, famille, prix_vente, unite, actif, partenaire_id, entite_id, genre:details->>genre, saisons:details->saisons, enfant:details->>enfant";
+const COLONNES_TARIFS = "id, libelle, libelle_en, groupe, famille, prix_vente, unite, actif, partenaire_id, entite_id, genre:details->>genre, saisons:details->saisons, paliers:details->paliers, enfant:details->>enfant";
+
+// La capacité envoyée par l'écran : seul un écran qui sait afficher la carte d'un réglage la déclare. Sans elle (écran ancien, en cache), ces
+// outils ne sont pas proposés : jamais de carte vide.
+export const CAPACITE_REGLAGES = "reglages_outil";
+export const ecranMontreReglages = (demande) => !!demande && Array.isArray(demande.capacites) && demande.capacites.includes(CAPACITE_REGLAGES);
 
 export function creerRegler(sb, { entiteId, organisationId, reglages, permissions = [], aujourdhui }) {
   const base = { entiteId, reglages: reglages || {}, permissions, aujourdhui };
@@ -29,15 +34,15 @@ export function creerRegler(sb, { entiteId, organisationId, reglages, permission
       const [champs, prestations, nets, partenaires, admin] = await Promise.all([
         organisationId ? paginer(() => sb.from("champs_definitions").select("id, objet, cle, libelle, type, choix, ordre, obligatoire, sur_documents, masque_le").eq("organisation_id", organisationId).order("id")) : [],
         paginer(() => sb.from("prestations").select(COLONNES_TARIFS).eq("entite_id", entiteId).order("id")),
-        d.nets ? paginer(() => sb.from("prestations_nets").select("prestation_id, saisons:details->saisons").eq("entite_id", entiteId).order("prestation_id")) : [],
+        d.nets ? paginer(() => sb.from("prestations_nets").select("prestation_id, saisons:details->saisons, paliers:details->paliers").eq("entite_id", entiteId).order("prestation_id")) : [],
         permissions.includes("partenaires.lire") ? paginer(() => sb.from("partenaires").select("id, nom, actif, entite_id").eq("entite_id", entiteId).order("id")) : [],
         sb.rpc("est_super_admin"),
       ]);
       return {
         ...base,
         champs,
-        prestations: prestations.map(({ genre, saisons, enfant, ...p }) => ({ ...p, details: { ...(genre ? { genre } : {}), ...(saisons ? { saisons } : {}), ...(enfant !== null && enfant !== undefined ? { enfant: Number(enfant) } : {}) } })),
-        nets: nets.map((n) => ({ prestation_id: n.prestation_id, details: n.saisons ? { saisons: n.saisons } : {} })),
+        prestations: prestations.map(({ genre, saisons, paliers, enfant, ...p }) => ({ ...p, details: { ...(genre ? { genre } : {}), ...(saisons ? { saisons } : {}), ...(paliers ? { paliers } : {}), ...(enfant !== null && enfant !== undefined ? { enfant: Number(enfant) } : {}) } })),
+        nets: nets.map((n) => ({ prestation_id: n.prestation_id, details: { ...(n.saisons ? { saisons: n.saisons } : {}), ...(n.paliers ? { paliers: n.paliers } : {}) } })),
         partenaires,
         superAdmin: !admin.error && admin.data === true,
       };

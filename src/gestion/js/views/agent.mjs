@@ -1436,7 +1436,8 @@ export async function vueAgent(idOuvert = "") {
     // AS-11 : la langue de l'écran, pour que l'agent réponde dans celle de la personne.
     if (langueActive() === "en") corps.langue = "en";
     // R385-05 : cet écran montre « Retenu » avec Oublier ; la fonction ne propose l'outil retenir qu'à un écran qui le déclare.
-    corps.capacites = [CAPACITE_SOUVENIR];
+    // « reglages_outil » : cet écran sait afficher la carte d'un réglage (regler-source.js).
+    corps.capacites = [CAPACITE_SOUVENIR, "reglages_outil"];
     // La lecture du flux, hors de l'écran (agent-envois.mjs). Compatibilité avec une fonction agent pas encore redéployée (22.11.2026) : elle
     // ne connaît la discussion liée que pour une question et répond « message_invalide » à un dossier envoyé dedans. La demande repart alors
     // une fois, sans conversation_id (une nouvelle discussion), sans erreur affichée. Rien n'avait été gardé par la fonction.

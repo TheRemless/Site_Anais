@@ -1,12 +1,12 @@
 // Les cartes de l'Assistant qui règlent l'outil (14.12.2026) : ce qui change en mots simples (avant, après), les textes en brouillon qu'elle
 // relit, l'application avec sa session et « Annuler ». Le moteur est agent-outil-calc.mjs : une cible modifiée par quelqu'un d'autre depuis la
 // proposition n'est jamais écrasée. La fonction « agent » n'écrit jamais : tout part d'ici, avec les droits de la personne (la base les tient).
-import { etat, reglages, enregistrerReglages, modifier, enregistrerLie, peut, estSuperAdmin, permissionsActives, entiteActive, entitesAccessibles } from "../etat.mjs";
+import { etat, reglages, enregistrerReglages, modifier, modifierProtege, enregistrerLie, rebatirDonnees, peut, estSuperAdmin, permissionsActives, entiteActive, entitesAccessibles } from "../etat.mjs";
 import { h, champ, modal, toast, confirmer } from "../ui.mjs";
 import { tr, pluriel, N_ } from "../i18n.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 import { montantEnDevise, formatNombre } from "../calc.mjs";
-import { appliquer, inverse, etatCarte, noterJournal, entreeJournal, pourJournal, changementsAnciens } from "../agent-outil-calc.mjs";
+import { appliquer, inverse, etatCarte, lire, memeValeur, noterJournal, entreeJournal, pourJournal, changementsAnciens } from "../agent-outil-calc.mjs";
 import { droitsRegler, refP } from "../agent-outil-regler.mjs";
 import { estTaxi } from "../taxi-calc.mjs";
 import { nomType, typesPartenaires, typeDuPartenaire, suiviCategorie } from "../types-partenaires-calc.mjs";
@@ -229,6 +229,10 @@ function lignesSaison(changements, noms) {
     if (!net.avant) out.push(phrase(`${l} : `, h("strong", null, argent(net.apres[k]))));
     else if (net.avant[k] !== net.apres[k]) out.push(modif(l, argent(net.avant[k]), argent(net.apres[k])));
   }
+  // Les prix de groupe que la période fait taire : écrits en toutes lettres, avant d'appliquer comme après.
+  const groupes = (liste, cle) => liste.map((t) => `${t.periode ? `${t.periode}, ` : ""}${tr("dès {n} pers. : {prix}", { n: t.de, prix: argent(t[cle]) })}`).join(" ; ");
+  if (noms.perdus?.length) out.push(h("p", { class: "argent-alerte" }, tr("Pendant ces dates, ces prix de groupe ne s'appliquent plus ({liste}) : chaque groupe paie le prix de la période.", { liste: groupes(noms.perdus, "prix") })));
+  if (noms.netsPerdus?.length && peut("partenaires.nets")) out.push(h("p", { class: "argent-alerte" }, tr("Pendant ces dates, ces nets de groupe ne s'appliquent plus ({liste}) : le net de la période vaut pour tous.", { liste: groupes(noms.netsPerdus, "net") })));
   return out;
 }
 
@@ -289,58 +293,108 @@ export function carteOutil(c, { textesSaisis, valider }) {
 const refusMoteur = (e) => (e === "change" ? tr("Ce réglage a changé depuis la proposition : demandez à l'Assistant de la refaire.") : e === "interdit" ? tr("Ce changement ne peut pas s'appliquer.") : tr(e));
 const DANS_REGLAGES = new Set(["type", "genre", "champ_fiche", "ligne", "ajout", "environ", "regle", "voix", "message", "message_champ", "reglage"]);
 
-// Écrit ce que le moteur a calculé : les champs d'abord (le genre les cite), puis les réglages avec le journal, puis les tarifs. Rend
-// { ok } ou { ok: false, motif }. Une écriture manquée après les réglages est dite, jamais tue : « Annuler » reprend ce qui a été fait.
-async function ecrireMonde(resultat, avantMonde, journal, { versionLue }) {
-  const { monde: m, faits } = resultat;
-  const crees = [];
-  const defs = await chargerChamps();
-  for (const x of faits.filter((y) => y.cible.t === "champ")) {
-    const ancien = defs.find((d) => d.objet === x.cible.objet && d.cle === x.cible.cle);
-    const neuf = m.champs.find((d) => d.objet === x.cible.objet && d.cle === x.cible.cle);
-    const valeurs = { libelle: neuf.libelle, choix: neuf.choix || [], obligatoire: !!neuf.obligatoire, sur_documents: !!neuf.sur_documents, masque_le: neuf.masque_le || null };
-    const ecrit = await etat.store.enregistrerChamp(ancien ? { id: ancien.id, ...valeurs } : { objet: neuf.objet, cle: neuf.cle, type: neuf.type, ordre: neuf.ordre, ...valeurs });
-    if (!ancien && ecrit?.id) crees.push(ecrit.id);
+const ECRITS_HORS_REGLAGES = ["tarif_genre", "saison", "saison_net", "tarif"];
+const horodate = () => new Date().toISOString();
+
+// Relit avec la session les lignes qu'une carte va toucher : rien n'est réécrit depuis le cache, une modification faite ailleurs serait
+// perdue. Sans réseau, la lecture échoue et rien ne s'écrit.
+async function relire(changements) {
+  const neuf = await etat.store.charger();
+  const ids = new Set(changements.map((x) => x.cible.id).filter(Boolean));
+  const poser = (table, cle, vise) => {
+    if (!Array.isArray(neuf[table])) return;
+    const lus = new Map(neuf[table].filter(vise).map((x) => [x[cle], x]));
+    const gardees = (etat.brut[table] || []).filter((x) => !vise(x) || lus.has(x[cle])).map((x) => (vise(x) ? lus.get(x[cle]) : x));
+    const connues = new Set(gardees.map((x) => x[cle]));
+    etat.brut[table] = [...gardees, ...[...lus.values()].filter((x) => !connues.has(x[cle]))];
+  };
+  poser("prestations", "id", (x) => ids.has(x.id));
+  poser("prestations_nets", "prestation_id", (x) => ids.has(x.prestation_id));
+  if (changements.some((x) => x.cible.t === "type")) poser("partenaires", "id", () => true);
+  const id = etat.entiteId;
+  if ((neuf.reglages_maj || {})[id] !== (etat.brut.reglages_maj || {})[id]) {
+    etat.brut.reglages[id] = neuf.reglages[id];
+    (etat.brut.reglages_maj ||= {})[id] = neuf.reglages_maj[id];
   }
-  const anciensTypes = typesPartenaires(avantMonde.reglages);
+  rebatirDonnees();
+}
+// Une ligne relue il y a un instant : changée de nouveau entre-temps, on n'écrase pas, on le dit.
+const ecrireLigne = (table, ligne, valeurs) => modifierProtege(table, ligne.id, valeurs, { base: ligne, arbitrer: () => null });
+const lectureManquee = (err) => tr("Rien n'a été enregistré : la lecture a échoué ({motif}). Vérifiez la connexion et réessayez.", { motif: err.message });
+
+// Écrit ce que le moteur a calculé : les champs d'abord (le genre les cite), puis les réglages avec le journal, puis les tarifs. Rend
+// { ok } seulement quand TOUT est écrit, sinon { ok: false, motif }. Avant les réglages, un échec remet les champs comme ils étaient. Après,
+// le même bouton touché de nouveau finit ce qui manque (le moteur saute ce qui est déjà en place). Annulation en plusieurs écritures :
+// `journal` (« annulée ») ne part qu'à la fin, `enCours` d'abord.
+async function ecrireMonde(resultat, changements, journal, { versionLue, enCours = null }) {
+  const { monde: m, faits } = resultat;
+  const defaire = [];
+  const echec = async (motif) => {
+    const restes = [];
+    for (const d of defaire.reverse()) await etat.store.enregistrerChamp(d.valeurs).catch(() => restes.push(d.nom));
+    return { ok: false, motif: restes.length ? tr("{motif} Ce champ est resté modifié, vérifiez-le dans les réglages : {liste}.", { motif, liste: restes.join(", ") }) : motif };
+  };
+  const suites = faits.some((x) => ECRITS_HORS_REGLAGES.includes(x.cible.t)) || changements.some((x) => x.cible.t === "type");
+  const enDeuxTemps = !!enCours && suites;
   try {
+    const defs = await chargerChamps();
+    for (const x of faits.filter((y) => y.cible.t === "champ")) {
+      const ancien = defs.find((d) => d.objet === x.cible.objet && d.cle === x.cible.cle);
+      const neuf = m.champs.find((d) => d.objet === x.cible.objet && d.cle === x.cible.cle);
+      const valeurs = { libelle: neuf.libelle, choix: neuf.choix || [], obligatoire: !!neuf.obligatoire, sur_documents: !!neuf.sur_documents, masque_le: neuf.masque_le || null };
+      // Ce qu'il faudrait remettre, copié avant d'écrire (la démonstration modifie la ligne en place).
+      const avant = ancien && structuredClone({ id: ancien.id, libelle: ancien.libelle, choix: ancien.choix || [], obligatoire: !!ancien.obligatoire, sur_documents: !!ancien.sur_documents, masque_le: ancien.masque_le || null });
+      const ecrit = await etat.store.enregistrerChamp(ancien ? { id: ancien.id, ...valeurs } : { objet: neuf.objet, cle: neuf.cle, type: neuf.type, ordre: neuf.ordre, ...valeurs });
+      if (avant) defaire.push({ nom: avant.libelle, valeurs: avant });
+      else if (ecrit?.id) defaire.push({ nom: neuf.libelle, valeurs: { id: ecrit.id, masque_le: horodate() } });
+    }
     // Le journal part avec les réglages, dans la même écriture : la carte sait ensuite où elle en est, sur tous les appareils.
-    await enregistrerReglages(noterJournal(m.reglages, journal), versionLue);
+    await enregistrerReglages(noterJournal(m.reglages, enDeuxTemps ? enCours : journal), versionLue);
   } catch (err) {
-    for (const id of crees) await etat.store.enregistrerChamp({ id, masque_le: new Date().toISOString() }).catch(() => {});
-    if (faits.some((x) => DANS_REGLAGES.has(x.cible.t) || x.cible.t === "champ")) return { ok: false, motif: err.message };
+    return echec(err.message);
   }
   // Ce qui vient d'être écrit vaut tant que la relecture n'est pas arrivée : sans cela, la carte se croirait annulée le temps d'un réseau lent.
   if (faits.some((x) => x.cible.t === "champ")) champsLus = m.champs;
   chargerChamps({ forcer: true }).then((l) => l.length && (champsLus = l));
   const rates = [];
+  const essayer = async (nom, f) => {
+    try {
+      await f();
+    } catch (err) {
+      rates.push(`${nom} : ${err.message}`);
+    }
+  };
   const tarifs = new Set(faits.filter((x) => ["tarif_genre", "saison", "tarif"].includes(x.cible.t)).map((x) => x.cible.id));
   for (const id of tarifs) {
     const p = m.prestations.find((x) => x.id === id);
     const champsTarif = faits.filter((x) => x.cible.t === "tarif" && x.cible.id === id).map((x) => x.cible.champ);
-    try {
-      await modifier("prestations", id, { ...(champsTarif.length ? Object.fromEntries(champsTarif.map((k) => [k, p[k]])) : { details: p.details }), updated_at: new Date().toISOString() });
-    } catch (err) {
-      rates.push(`${p.libelle} : ${err.message}`);
-    }
+    await essayer(p.libelle, () => ecrireLigne("prestations", etat.brut.prestations.find((x) => x.id === id), { ...(champsTarif.length ? Object.fromEntries(champsTarif.map((k) => [k, p[k]])) : { details: p.details }), updated_at: horodate() }));
   }
   for (const id of new Set(faits.filter((x) => x.cible.t === "saison_net").map((x) => x.cible.id))) {
-    try {
-      await enregistrerLie("prestations_nets", "prestation_id", id, { details: m.nets.find((n) => n.prestation_id === id).details });
-    } catch (err) {
-      rates.push(`${tr("Net")} : ${err.message}`);
-    }
+    const { details } = m.nets.find((n) => n.prestation_id === id);
+    const ligne = (etat.brut.prestations_nets || []).find((n) => n.prestation_id === id);
+    await essayer(tr("Net"), () => (ligne ? ecrireLigne("prestations_nets", ligne, { details }) : enregistrerLie("prestations_nets", "prestation_id", id, { details })));
   }
-  // Un type qui devient (ou cesse d'être) « par la route » : les fiches qui le portent suivent, comme depuis l'écran Partenaires.
-  if (faits.some((x) => x.cible.t === "type")) {
+  // Un type qui devient (ou cesse d'être) « par la route » : les fiches qui le portent suivent, comme depuis l'écran Partenaires. Les types
+  // d'avant se lisent sur la carte : à la deuxième tentative, les réglages portent déjà les nouveaux.
+  const deTypes = changements.filter((x) => x.cible.t === "type");
+  if (deTypes.length) {
     const types = typesPartenaires(m.reglages);
+    const anciensTypes = typesPartenaires(appliquer(m, inverse(deTypes)).monde?.reglages || m.reglages);
     for (const p of [...etat.db.partenaires]) {
       if (estApporteur(p)) continue;
       const suivi = suiviCategorie(p, typeDuPartenaire(p, anciensTypes), typeDuPartenaire(p, types));
-      if (suivi) await modifier("partenaires", p.id, suivi).catch((err) => rates.push(`${p.nom} : ${err.message}`));
+      if (suivi) await essayer(p.nom, () => modifier("partenaires", p.id, suivi));
     }
   }
-  if (rates.length) toast(tr("Une partie n'a pas été enregistrée : {liste}", { liste: rates.join(" ; ") }), true);
+  if (rates.length) return { ok: false, motif: tr("Une partie n'a pas été enregistrée ({liste}). Touchez de nouveau le bouton pour finir.", { liste: rates.join(" ; ") }) };
+  if (enDeuxTemps) {
+    try {
+      await enregistrerReglages(noterJournal(reglages(), journal), versionReglages());
+    } catch (err) {
+      return { ok: false, motif: tr("Une partie n'a pas été enregistrée ({liste}). Touchez de nouveau le bouton pour finir.", { liste: err.message }) };
+    }
+  }
   return { ok: true };
 }
 
@@ -356,11 +410,16 @@ export async function appliquerOutil(c, textesSaisis) {
   if (texteVide(changements)) return { ok: false, motif: tr("Un texte est vide : écrivez-le ou écartez la carte.") };
   const droit = refusDroit(changements);
   if (droit) return { ok: false, motif: droit };
-  const versionLue = versionReglages();
-  const avant = await monde({ frais: true });
+  let avant;
+  try {
+    await relire(changements);
+    avant = await monde({ frais: true });
+  } catch (err) {
+    return { ok: false, motif: lectureManquee(err) };
+  }
   const r = appliquer(avant, changements);
   if (r.erreur) return { ok: false, motif: refusMoteur(r.erreur) };
-  return ecrireMonde(r, avant, { carte: c.id, le: new Date().toISOString(), changements: pourJournal(changements) }, { versionLue });
+  return ecrireMonde(r, changements, { carte: c.id, le: horodate(), changements: pourJournal(changements) }, { versionLue: versionReglages() });
 }
 
 // ---- Annuler -------------------------------------------------------------------------------------------------------------------------------
@@ -381,7 +440,10 @@ export function etatDeLaCarte(c) {
   if (entree?.annulee) return "annulee";
   const m = mondeLu();
   // Sans le droit des nets, on ne les voit pas : ils ne comptent pas dans l'état.
-  return etatCarte(m, changements.filter((x) => x.cible.t !== "saison_net" || peut("partenaires.nets")));
+  const vus = changements.filter((x) => x.cible.t !== "saison_net" || peut("partenaires.nets"));
+  // Une annulation commencée et pas finie (réseau) : chaque cible est encore d'un côté ou de l'autre, le bouton la termine.
+  if (entree?.annulation_en_cours && vus.every((x) => memeValeur(x.cible, lire(m, x.cible), x.apres) || memeValeur(x.cible, lire(m, x.cible), x.avant))) return "a_finir";
+  return etatCarte(m, vus);
 }
 // Ce que la carte redessinée doit savoir : son état, et si les champs sont lus.
 export const signatureOutil = (c) => (c.statut === "validee" ? `${etatDeLaCarte(c)}:${champsLus ? 1 : 0}` : "");
@@ -404,7 +466,7 @@ export function suiteOutil(c, { redessiner }) {
   if (e === "changee") return h("div", null, h("p", { class: "aide" }, tr("Modifié depuis : pour revenir en arrière, passez par l'écran du réglage.")), liens);
   const { changements } = ecritsPar(c);
   if (!changements || refusDroit(changements)) return liens;
-  return h("div", { class: "outil-suite" }, h("div", { class: "actions gauche" }, h("button", { type: "button", class: "secondaire", onclick: () => annulerOutil(c).then(() => redessiner(c)) }, tr("Annuler le changement"))), liens);
+  return h("div", { class: "outil-suite" }, e === "a_finir" ? h("p", { class: "argent-alerte" }, tr("L'annulation n'est pas terminée.")) : null, h("div", { class: "actions gauche" }, h("button", { type: "button", class: "secondaire", onclick: () => annulerOutil(c).then(() => redessiner(c)) }, tr("Annuler le changement"))), liens);
 }
 
 function questionAnnulation(changements) {
@@ -425,11 +487,18 @@ export async function annulerOutil(c) {
   if (droit) return void toast(droit, true);
   if (!(await confirmer(questionAnnulation(changements), tr("Annuler le changement"), false, tr("Garder")))) return;
   try {
-    const versionLue = versionReglages();
-    const avant = await monde({ frais: true });
-    const r = appliquer(avant, inverse(changements));
+    let avant;
+    try {
+      await relire(changements);
+      avant = await monde({ frais: true });
+    } catch (err) {
+      return void toast(lectureManquee(err), true);
+    }
+    const arriere = inverse(changements);
+    const r = appliquer(avant, arriere);
     if (r.erreur) return void toast(r.erreur === "change" ? tr("Ce réglage a été modifié depuis : revenez en arrière depuis l'écran du réglage.") : refusMoteur(r.erreur), true);
-    const fait = await ecrireMonde(r, avant, { carte: c.id, le: new Date().toISOString(), annulee: true }, { versionLue });
+    const le = horodate();
+    const fait = await ecrireMonde(r, arriere, { carte: c.id, le, annulee: true }, { versionLue: versionReglages(), enCours: { carte: c.id, le, changements: pourJournal(changements), annulation_en_cours: true } });
     if (!fait.ok) return void toast(fait.motif, true);
     toast(tr("Changement annulé."));
   } catch (err) {
