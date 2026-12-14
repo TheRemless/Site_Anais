@@ -11,7 +11,7 @@
 import { createRequire } from "node:module";
 import path from "node:path";
 import os from "node:os";
-import { lireCas, preparerCas, memoDuCas, messageDuJour, validerCarte, comparerCarte, comparerReservation, defautsDuCas, dateDe } from "./banc.mjs";
+import { lireCas, preparerCas, memoDuCas, messageDuJour, validerCarte, comparerCarte, comparerReservation, defautsDuCas, dateDe, reglerDuCas, rejouerReglage } from "./banc.mjs";
 
 const args = Object.fromEntries(process.argv.slice(2).join(" ").split("--").filter(Boolean).map((x) => x.trim().split(/[ =]+/)).map(([k, v = "1"]) => [k, v]));
 const PLAFOND = Number(args.plafond) > 0 ? Number(args.plafond) : 1;
@@ -64,6 +64,8 @@ for (const c of cas) {
     const aujourdhui = dateDe(0);
     const contexte = contexteDuJour({ aujourdhui, jour: JOURS[new Date(`${aujourdhui}T12:00:00Z`).getUTCDay()], lieuCourt: "Koh Lanta" });
     const ctx = { entiteId: p.entite.id, entreprise: p.entite.nom, permissions, reglages, charger: async (n) => p.E.etat.db[n] || [], chercherClients: async () => [], ors: null, simule: p.tempsSimule, estimerWeb: null, situerWeb: null, aujourdhui, maintenant: () => Date.now() };
+    // Un cas de réglage de l'outil : les outils « proposer_… » de regler.js, avec les droits d'une administratrice.
+    if (c.modele.genre === "reglage") ctx.regler = reglerDuCas(p, c);
     const messages = [];
     // La mémoire contrôle les prix : elle suit les messages au fur et à mesure, comme la fonction.
     for (const [i, brut] of c.messages.entries()) {
@@ -83,8 +85,17 @@ for (const c of cas) {
       });
       const etape = (c.etapes || [])[i];
       if (!etape) continue;
+      // Demande ambiguë ou interdite : aucune carte, le modèle pose sa question ou dit non.
+      if (etape.refus) {
+        if (cartes.some((x) => x.genre === "reglage")) throw new Error(`message ${i + 1} : une carte a été proposée alors qu'il fallait demander ou refuser`);
+        continue;
+      }
       const carte = cartes.filter((x) => x.genre === (c.modele.genre || "dossier")).pop();
       if (!carte) throw new Error(`message ${i + 1} : aucune carte proposée (${cartes.map((x) => x.genre).join(", ") || "réponse seule"})`);
+      if (etape.reglages) {
+        await rejouerReglage(p, c, carte, etape, `message ${i + 1}`, i);
+        continue;
+      }
       if (etape.carte) comparerCarte(p, carte, { avertissements_absents: etape.carte.avertissements_absents }, `message ${i + 1}`);
       const ecrites = await validerCarte(p, carte);
       if (ecrites.length !== etape.reservations.length) throw new Error(`message ${i + 1} : ${ecrites.length} réservations au lieu de ${etape.reservations.length}`);

@@ -21,6 +21,16 @@ Une « Transfer request » du site de l'entreprise de taxi collée dans une autr
 
 L'agent propose aussi, quand le séjour laisse des jours libres, une excursion du catalogue au prix de vente, en une ligne, sans jamais parler de marge.
 
+## Régler l'outil en parlant (14.12.2026)
+
+Pour qui a « Modifier les réglages de l'entreprise », l'agent prépare une carte « Réglage » (avant, après, « Appliquer », puis « Annuler le changement ») : types de partenaires, genres de service et leurs champs, champs des fiches, lignes et textes des vouchers, automatismes, périodes de prix d'un tarif. Outils : `lire_outil`, `proposer_type_partenaire`, `proposer_genre_service`, `proposer_champ`, `proposer_voucher`, `proposer_automatisme`, `proposer_saison`.
+
+- Source unique : `src/gestion/js/agent-outil-regler.mjs` (outils et contrôles) et `agent-outil-calc.mjs` (appliquer, annuler). La fonction en reçoit une copie fabriquée, `supabase/functions/agent/regler.js` (`node scripts/regrouper-regler.mjs`, à refaire après tout changement d'un calcul importé ; un test le vérifie).
+- La fonction lit (`regler-source.js`) et n'écrit rien. L'écran écrit avec la session de la personne.
+- Jamais les droits, les utilisateurs, le paiement, la banque ni un effacement : liste blanche de cibles (`ciblePermise`). Les types, genres et périodes se suppriment à l'écran.
+- Aucune migration : les cartes sont du genre « reglage » ; ce qui a été écrit est noté dans `reglages.assistant_reglages` (vingt cartes, jamais un net), pour « Annuler » sur tous les appareils.
+- À vérifier avec le vrai modèle : `ANTHROPIC_API_KEY=… npm run rejeu:modele -- --cas reglage-palmes-plongee,reglage-type-spa,reglage-voucher-depart,reglage-rappel-veille,reglage-haute-saison,reglage-prix-non-tape,reglage-voucher-ambigu`.
+
 ## Ce qui part chez Anthropic, ce qui n'y part jamais
 
 | Part | Ne part jamais |

@@ -5,6 +5,7 @@ import { planifierCourse, tempsSimule, decalerDate, texteDuree } from "./agent-p
 import { dureeAvecFerry, detailMorceaux } from "./agent-temps.mjs";
 import { numeroVolTape } from "./calc.mjs";
 import { tr, langueActive } from "./i18n.mjs";
+export { repondreOutilDemo } from "./agent-outil-demo.mjs";
 
 const JOURS = { dimanche: 0, sunday: 0, lundi: 1, monday: 1, mardi: 2, tuesday: 2, mercredi: 3, wednesday: 3, jeudi: 4, thursday: 4, vendredi: 5, friday: 5, samedi: 6, saturday: 6 };
 const sans = (s) =>

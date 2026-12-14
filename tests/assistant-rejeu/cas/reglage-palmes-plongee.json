@@ -1,0 +1,63 @@
+{
+  "id": "reglage-palmes-plongee",
+  "titre": "« Demande la taille des palmes pour la plongée et imprime-la » : genre, champ imprimé, tarif rangé",
+  "origine": "lot assistant du 14.12.2026",
+  "incident": "",
+  "entreprise": "excursions",
+  "messages": [
+    "Demande la taille des palmes pour la plongée et imprime-la"
+  ],
+  "etapes": [
+    {
+      "outil": "proposer_genre_service",
+      "entree": {
+        "titre": "Plongée",
+        "genre": "Plongée",
+        "nouveau_nom": "",
+        "comporte": "activite",
+        "unite": "pp",
+        "champs": [
+          {
+            "libelle": "Taille des palmes",
+            "type": "texte",
+            "choix": [],
+            "obligatoire": "",
+            "imprime": "oui",
+            "retirer": false
+          }
+        ],
+        "tarifs": [
+          "@plongee"
+        ],
+        "raison": ""
+      },
+      "reglages": {
+        "genres": [
+          {
+            "nom": "Plongée",
+            "champs": [
+              "Taille des palmes"
+            ]
+          }
+        ],
+        "champs_imprimes": [
+          "Taille des palmes"
+        ]
+      }
+    }
+  ],
+  "modele": {
+    "genre": "reglage"
+  },
+  "catalogue": {
+    "prestations": [
+      {
+        "alias": "plongee",
+        "famille": "activite",
+        "libelle": "Plongée Rejeu",
+        "prix_vente": 2500,
+        "unite": "pp"
+      }
+    ]
+  }
+}

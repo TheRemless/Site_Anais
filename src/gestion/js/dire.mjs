@@ -251,7 +251,7 @@ export function ouvrirDire({ dossierId = null, texte = "" } = {}, ctx) {
     if (horsLigne()) return void dire(tr("Pas de connexion : rien ne part. Votre texte reste ici."), { erreur: true });
     // Le même texte renvoyé après un échec garde son identifiant : le serveur ne le garde qu'une fois (migration 141).
     if (!envoiId || envoiId.texte !== texteEnvoye) envoiId = { texte: texteEnvoye, id: nouvelEnvoi() };
-    const corps = corpsDire({ entiteId: entite, texte: texteEnvoye, dossierId: lie, langue: langueActive(), envoiId: envoiId.id, capacites: [CAPACITE_SOUVENIR] });
+    const corps = corpsDire({ entiteId: entite, texte: texteEnvoye, dossierId: lie, langue: langueActive(), envoiId: envoiId.id, capacites: [CAPACITE_SOUVENIR, "reglages_outil"] });
     const executer = (surEvenement) => etat.store.agentEnvoyer(corps, surEvenement).catch(() => ({ erreur: "coupure" }));
     // Une clé à la feuille (pas « nouvelle », celle de l'écran Assistant) : une conversation neuve ouverte là-bas ne prend pas cette réponse.
     // Elle suit l'id de la conversation dès sa création (agent-envois.mjs), où l'écran Assistant la retrouve.

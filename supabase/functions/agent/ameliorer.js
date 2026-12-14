@@ -41,6 +41,17 @@ export const CHEMIN_REGLES = "assistant_voix.regles_reponse";
 // Le texte de Zwald (20.11.2026), écrit dans les réglages de ses entreprises d'excursions et de taxi par la migration 158. Plus aucun code
 // ne l'applique : il reste exporté pour les contrôles de la reprise.
 export const REGLE_BATEAUX = "Trajet en ferry ou en speedboat d'un lieu à un autre (pas une excursion à la journée) : dis que la réservation n'est confirmée qu'après paiement et que le paiement se fait à l'avance, par Wise, par virement international ou en cash à notre office. Ajoute que nous envoyons les détails de paiement. Jamais de coordonnées bancaires, de lien Wise ni d'adresse de l'office : tu ne les as pas, ne les invente pas.";
+// Les mêmes garde-fous que les réglages préparés par agent-outil-regler.mjs (14.12.2026) : un message piégé ne doit pas devenir un texte envoyé
+// aux clients, ni y glisser un compte, un numéro ou un lien. Ce que le texte contient déjà peut rester.
+const COORDONNEE = /(?:https?:\/\/|www\.)\S+|\S+@\S+|(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/\S*)?|(?:\d[\s.,'()\/-]{0,3}){8,}\d|\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,}/gi;
+function refusTexteClient(memo, valeur, avant = "") {
+  if (memo && (memo.externe || memo.boiteLue)) return refuse("texte_apres_lecture", "Un message ou un document d'un tiers a été lu dans cette discussion : aucun texte destiné aux clients n'est préparé ici. La personne ouvre une nouvelle discussion sans pièce jointe, ou l'écrit elle-même.");
+  let reste = String(valeur || "");
+  for (const m of String(avant || "").match(COORDONNEE) || []) reste = reste.split(m).join(" ");
+  if (aDesCoordonnees(reste)) return refuse("coordonnees", "Aucun numéro (compte, PromptPay, téléphone) ni adresse web ou e-mail nouveau dans un texte préparé ici : la personne l'ajoute elle-même dans l'écran du réglage.");
+  return null;
+}
+
 export function reglesReponse(reglages) {
   const v = reglages && reglages.assistant_voix ? reglages.assistant_voix.regles_reponse : undefined;
   return typeof v === "string" ? v.trim() : "";
@@ -111,6 +122,8 @@ export function lireReglages({ sujet = "tout" } = {}, ctx = {}) {
 
 // ---- Cartes ---------------------------------------------------------------------------------------------------------------------------
 
+import { aDesCoordonnees } from "./regler.js";
+
 const refuse = (erreur, conseil) => ({ erreur, ...(conseil ? { conseil } : {}) });
 
 // Carte « reglage ». `ctx.permissions` : les droits de la personne dans l'entreprise ; `memo.tapes` : les montants qu'elle a tapés.
@@ -138,6 +151,10 @@ export async function proposerReglage(e, ctx, memo = {}) {
     } else if (e.champ === "actif") {
       if (!["oui", "non"].includes(valeur)) return refuse("valeur_invalide", "actif : oui ou non.");
     } else if (!valeur) return refuse("valeur_invalide");
+    if (e.champ === "libelle" || e.champ === "libelle_en") {
+      const souci = refusTexteClient(memo, valeur, ligne[e.champ]);
+      if (souci) return souci;
+    }
     const avant = e.champ === "actif" ? (ligne.actif === false ? "non" : "oui") : String(ligne[e.champ] ?? "");
     if (avant === valeur) return refuse("rien_ne_change");
     return { genre: "reglage", ...base, donnees: { sujet: "catalogue", champ: e.champ, cible_id: ligne.id, nom: `${nom} de « ${texte(ligne.libelle, 80)} »`, avant, valeur, raison: base.raison } };
@@ -149,6 +166,8 @@ export async function proposerReglage(e, ctx, memo = {}) {
     if (!valeur) return refuse("valeur_invalide");
     const avant = String((r.assistant_voix || {})[e.champ] || "");
     if (avant === valeur) return refuse("rien_ne_change");
+    const souci = refusTexteClient(memo, valeur, avant);
+    if (souci) return souci;
     return { genre: "reglage", ...base, donnees: { sujet: "voix", champ: e.champ, nom: VOIX[e.champ], avant, valeur, raison: base.raison } };
   }
   if (e.sujet === "message") {
@@ -161,6 +180,8 @@ export async function proposerReglage(e, ctx, memo = {}) {
       if (!libelle || !corps) return refuse("valeur_invalide", "Un nouveau texte type a un titre (libelle) et un texte (valeur).");
       if (!["fr", "en", "th"].includes(e.langue)) return refuse("langue_manquante");
       if (r.fonctionnement === "excursions" && e.langue === "fr") return refuse("anglais_seulement", "Cette entreprise écrit à ses clients en anglais seulement.");
+      const souci = refusTexteClient(memo, `${libelle}\n${corps}`);
+      if (souci) return souci;
       return { genre: "reglage", ...base, donnees: { sujet: "message", champ: "nouveau", nom: `Nouveau texte type « ${libelle} »`, avant: "", valeur: corps, libelle, langue: e.langue, raison: base.raison } };
     }
     const m = messages.find((x) => String(x.id) === cle);
@@ -170,6 +191,8 @@ export async function proposerReglage(e, ctx, memo = {}) {
     const avant = String(m[e.champ] || "");
     if (!valeur) return refuse("valeur_invalide");
     if (avant === valeur) return refuse("rien_ne_change");
+    const souci = refusTexteClient(memo, valeur, avant);
+    if (souci) return souci;
     return { genre: "reglage", ...base, donnees: { sujet: "message", champ: e.champ, cle, nom: `${e.champ === "titre" ? "Titre" : "Texte"} du message « ${texte(m.titre, 80)} »`, avant, valeur, raison: base.raison } };
   }
   if (e.sujet === "reglage") {
@@ -185,6 +208,10 @@ export async function proposerReglage(e, ctx, memo = {}) {
     const brut = valeurReglage(r, e.champ);
     const avant = d.type === "module" ? moduleTexte(brut) : String(brut ?? "");
     if (avant === valeur) return refuse("rien_ne_change");
+    if (d.type === "texte") {
+      const souci = refusTexteClient(memo, valeur, avant);
+      if (souci) return souci;
+    }
     return { genre: "reglage", ...base, donnees: { sujet: "reglage", champ: e.champ, nom: d.nom, avant, valeur, raison: base.raison } };
   }
   return refuse("sujet_inconnu");

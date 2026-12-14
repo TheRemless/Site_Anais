@@ -41,6 +41,8 @@ export function exempleAtelier(regl, modele, { portee, langue, disposition, defs
     bagages: "2",
     ...(type === "billet" ? { embarquement: x.embarquement, checkin: langue === "fr" ? "Présentez-vous 30 minutes avant le départ." : "Please check in 30 minutes before departure.", remarques_paiement: "" } : {}),
     ...(type === "transfert" ? { drop_off: x.hotel, vol: x.vol, sieges: 1 } : {}),
+    // Privé : un minivan partagé n'imprime pas d'heure de départ.
+    ...(modele === "transfert" ? { type_transfert: "minivan" } : {}),
     ...(type === "activite" ? { programme: langue === "fr" ? "Cours du matin" : "Morning class", heure_service: "09:00" } : {}),
     ...(type === "location" ? { retour_date: "2026-12-13", retour_heure: "10:00", retour_lieu: x.hotel, permis: "CH 1234567", equipement: langue === "fr" ? "2 casques" : "2 helmets", caution: "1 000", conditions: langue === "fr" ? "Casque obligatoire." : "Helmet required." } : {}),
     ...(portee.type === "genre" ? { genre: portee.id } : {}),
@@ -56,7 +58,8 @@ export function exempleAtelier(regl, modele, { portee, langue, disposition, defs
     date_service: "2026-12-10", heure_pickup: "08:00", lieu_pickup: x.hotel,
     personnes: { adultes: 2, enfants: 1, bebes: 0 }, statut: "confirme", reference_partenaire: "REF-4821", montant_vente: 3600, notes: "",
     paye_sur_place: true, partenaire_id: partenaire ? partenaire.id : modele === "confirmation" ? null : "exemple",
-    trajet_id: type === "billet" ? "exemple" : null, champs: exemplesChamps("reservation"), details,
+    // Un transfert d'un trajet du catalogue a son heure de départ : la ligne « Departure Time » se voit dans l'exemple.
+    trajet_id: type === "billet" || modele === "transfert" ? "exemple" : null, champs: exemplesChamps("reservation"), details,
   };
   const operateur = partenaire || { nom: modele === "confirmation" && !taxi ? "" : "Example Operator", contact: {}, regles: {} };
   return renderVoucher(
@@ -64,7 +67,7 @@ export function exempleAtelier(regl, modele, { portee, langue, disposition, defs
     {
       reglages: regl, exemple: true, langue, disposition,
       partenaire: modele === "confirmation" && !taxi ? null : operateur,
-      trajet: type === "billet" ? { de: x.de, vers: x.vers, depart: "10:30", arrivee: "13:30", mode: x.mode || "Speedboat" } : null,
+      trajet: type === "billet" ? { de: x.de, vers: x.vers, depart: "10:30", arrivee: "13:30", mode: x.mode || "Speedboat" } : modele === "transfert" ? { depart: "10:30" } : null,
       dossier: { ref: "INV-2026-001", champs: exemplesChamps("dossier") },
       client: { prenom: "Jane", nom: "Example", telephone: "+44 7000 000000", adresse: "Hotel Example, Room 12", champs: exemplesChamps("client") },
       resume: { total: 3600, recu: 1000, parts: { apercu: { verse: 1000, reste: 2600 } } },
