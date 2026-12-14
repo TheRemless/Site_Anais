@@ -54,7 +54,8 @@ export function lirePhrase(texte, monde) {
   if ((m = new RegExp(`^(masque|retire|remets)(?:r|z)? (?:le champ )(.+?) (?:de|sur) ${UN}(?:fiche )?(client|dossier|reservation|partenaire|tarif)s?[.!]?$`, "i").exec(t.replace(/réservation/gi, "reservation")))) {
     return { outil: "proposer_champ", entree: { titre: tr("Champ"), fiche: m[3].toLowerCase(), champ: nu(m[2]), libelle: "", type: "", choix: [], obligatoire: "", imprime: "", visibilite: /^remets/i.test(m[1]) ? "remettre" : "masquer", raison: "" } };
   }
-  if ((m = new RegExp(`^demande(?:r|z)? ${UN}(.+?) pour ${UN}(.+?)( et imprime[- ]?(?:la|le|les)?(?: sur le voucher)?)?[.!]?$`, "i").exec(t))) {
+  // Deux articles exigés (« la taille… pour la plongée ») : « Demande un taxi pour demain » n'est pas un réglage.
+  if ((m = /^demande(?:r|z)? (?:la |le |les |l'|une |un )(.+?) pour (?:la |le |les |l')(.+?)( et imprime[- ]?(?:la|le|les)?(?: sur le voucher)?)?[.!]?$/i.exec(t))) {
     const champ = maj(nu(m[1]));
     const genre = maj(nu(m[2]));
     return { outil: "proposer_genre_service", entree: { titre: genre, genre, nouveau_nom: "", comporte: "", unite: "", champs: [{ libelle: champ, type: "", choix: [], obligatoire: "", imprime: m[3] ? "oui" : "", retirer: false }], tarifs: [], raison: "" } };

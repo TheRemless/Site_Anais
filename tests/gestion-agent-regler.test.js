@@ -271,6 +271,7 @@ test("la démonstration reconnaît les quatre phrases, pose une question courte 
   assert.match(dire("retire la ligne Departure Time des vouchers").phrase, /Quel document/);
   assert.equal(dire("Bonjour, nous voulons un taxi demain à 10:00"), null);
   assert.equal(dire("demande à Nani de rappeler le client"), null);
+  assert.equal(dire("Demande un taxi pour demain à 10:00"), null);
 });
 
 test("la fonction « agent » : la copie fabriquée est à jour, les outils ne passent que par le contexte", async () => {
