@@ -793,6 +793,8 @@ export async function vueBanque({ integre = null } = {}) {
       // La feuille protège elle-même sa saisie (confirmation à la fermeture) : elle repart toujours de l'état du mouvement.
       panneaux.delete(id);
       feuille = h("div", { "data-signature": signature(m) }, contenuPanneau(m));
+      // Une explication commencée dans la feuille : « En discuter avec l'Assistant » la demande avant de partir.
+      for (const type of ["input", "change"]) feuille.addEventListener(type, (e) => e.isTrusted && e.target.closest(".banque-expliquer, .banque-phrase-form") && (e.currentTarget.dataset.sale = "1"));
       fermerFeuille = modal(titrePanneau(m), feuille, { large: true, ferme: () => ((fermerFeuille = null), (feuille = null), (ecran.ouvert = null)) });
       return;
     }
@@ -866,7 +868,11 @@ export async function vueBanque({ integre = null } = {}) {
     return !!id && agentActif(reglagesDe(id)) && ["partenaires.lire", "dossiers.ecrire"].every((d) => permissionsDe(id).includes(d));
   };
   // La question attend dans la zone de saisie de l'Assistant : la personne ajoute ce qu'elle sait et envoie elle-même.
-  function discuter(m) {
+  async function discuter(m) {
+    if (saisieEnCours() || (feuille && feuille.dataset.sale)) {
+      if (!(await confirmer(tr(garde.message), tr("Quitter sans enregistrer"), true, tr("Continuer la saisie")))) return;
+      panneaux.clear();
+    }
     const cp = m.contrepartie || {};
     const qui = [nomConnu(connueDe(m)) || cp.nom, cp.compte ? `${tr("compte")} …${String(cp.compte).slice(-4)}` : ""].filter(Boolean).join(", ");
     const texte = tr("Banque, mouvement M-{ref} du {date}, {montant}{qui}. Aide-moi à trouver ce que c'est. Ce que je sais : ", {
@@ -1342,7 +1348,7 @@ export async function vueBanque({ integre = null } = {}) {
         // Sans catégorie reconnue, la première de la liste (frais bancaires) passerait pour un choix : la personne choisit.
         else if (voulu.nature === "depense") (cat.prepend(h("option", { value: "" }, tr("Choisir la catégorie"))), (cat.value = ""));
       } else if (!rang && propose && natures.includes(propose.cible)) type.value = propose.cible;
-      else if (!rang && entree && connue && connue.genre === "client" && natures.includes("paiement")) {
+      else if (!rang && entree && connue && connue.genre === "client" && connue.clients && natures.includes("paiement")) {
         type.value = "paiement";
         choix.chercher(nomConnu(connue));
       } else if (!rang && partenaireConnu) {
@@ -1687,7 +1693,7 @@ export async function vueBanque({ integre = null } = {}) {
       zone.replaceChildren(...[
         h("p", { class: "banque-import-titre" }, tr("Relevé de {mois}, compte {compte}, {devise}", { mois: libelleMois(a.periode), compte: a.compte.numero, devise: a.compte.devise })),
         listeControles(a.controles),
-        remplacer ? h("label", { class: "case" }, remplacer, tr("Remplacer le relevé déjà importé pour ce mois. Les rapprochements, les lignes ignorées et les notes sont gardés pour les lignes qui se retrouvent dans ce fichier.")) : null,
+        remplacer ? h("label", { class: "case" }, remplacer, reimport.valeurs.reprise ? tr("Remplacer le relevé déjà importé pour ce mois. Les rapprochements, les lignes ignorées et les notes sont gardés pour les lignes qui se retrouvent dans ce fichier.") : tr("Remplacer le relevé déjà importé pour ce mois. Les dépenses créées depuis ce relevé sont annulées, sauf celles qui ont une pièce ou une note : elles sont reproposées sur la nouvelle ligne.")) : null,
         lu ? h("label", { class: "case" }, lu, unOuPlusieurs(alertes.length, N_("J'ai lu l'alerte, importer quand même"), N_("J'ai lu les {n} alertes, importer quand même"))) : null,
         bloque.length ? h("p", { class: "erreur", role: "alert" }, tr("Un contrôle bloque l'import : le fichier n'est pas enregistré.")) : null,
         h("div", { class: "actions" }, bouton),

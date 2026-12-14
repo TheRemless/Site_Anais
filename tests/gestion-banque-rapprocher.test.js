@@ -259,7 +259,7 @@ test("R409-10 : la démonstration suit les règles de la base (ligne ignorée, d
 test("Migration 360 : la case « Remplacer » dit que ce qui est fait est gardé, en français et en anglais", () => {
   const fs = require("node:fs");
   const lire = (f) => fs.readFileSync(require("node:path").resolve(__dirname, "..", f), "utf8");
-  assert.match(lire("src/gestion/js/views/banque.mjs"), /Remplacer le relevé déjà importé pour ce mois\. Les rapprochements, les lignes ignorées et les notes sont gardés/);
+  assert.match(lire("src/gestion/js/views/banque.mjs"), /reimport\.valeurs\.reprise \? tr\("Remplacer le relevé déjà importé pour ce mois\. Les rapprochements, les lignes ignorées et les notes sont gardés[^\n]*: tr\("Remplacer le relevé déjà importé pour ce mois\. Les dépenses créées depuis ce relevé sont annulées/);
   assert.match(lire("src/gestion/js/i18n-en-banque.mjs"), /Matches, ignored lines and notes are kept/);
 });
 

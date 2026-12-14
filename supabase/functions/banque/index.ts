@@ -244,7 +244,9 @@ Deno.serve(async (req) => {
       ]);
       if (anciennes.error || validees.error) return { erreur: "base", statut: 500 };
       const faites = new Set([...anciennes.data.filter((m: any) => m.statut === "rapproche" || m.statut === "ignore" || m.note).map((m: any) => m.id), ...validees.data.map((r: any) => r.mouvement_id)]);
-      dejaImporte = { ...(meme.data as any), ...repriseAttendue(anciennes.data, faites, releve.mouvements) };
+      // Sans la migration 360 (pas encore jouée, ou retirée), le remplacement retire les rapprochements : l'écran doit le dire.
+      const sonde = await admin.rpc("banque_lignes_reprises", { p_ancien: ancienId, p_nouveau: ancienId });
+      dejaImporte = { ...(meme.data as any), reprise: !sonde.error, ...repriseAttendue(anciennes.data, faites, releve.mouvements) };
     }
     const controles = controlerReleve(releve, {
       compte: { numero: compte.numero, devise: compte.devise },

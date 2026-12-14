@@ -120,6 +120,8 @@ export const EN_BANQUE = {
   "Défaire ce rapprochement ? Le mouvement redevient à expliquer. Une dépense créée par la validation reste au registre.": "Undo this match? The transaction goes back to “to explain”. An expense created by the approval stays in the register.",
   "Règle": "Rule",
   "Compte connu": "Known account",
+  "Ce mois est déjà importé pour ce compte. Le remplacer retire les rapprochements du relevé d'avant.": "This month is already imported for this account. Replacing it removes the earlier statement's matches.",
+  "Remplacer le relevé déjà importé pour ce mois. Les dépenses créées depuis ce relevé sont annulées, sauf celles qui ont une pièce ou une note : elles sont reproposées sur la nouvelle ligne.": "Replace the statement already imported for this month. Expenses created from that statement are cancelled, except those with an attachment or a note: they are proposed again on the new line.",
   "Associée": "Business partner",
   "Compte de l'entreprise": "Company account",
   "IA": "AI",

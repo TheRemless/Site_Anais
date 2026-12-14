@@ -254,6 +254,7 @@ export function texteControle(c, montant, { date = (x) => x, mois = (x) => x } =
       return tr("Aucune ligne en double.");
     case "reimport":
       if (c.etat === "ok") return tr("Premier import de ce mois pour ce compte.");
+      if (!v.reprise) return tr("Ce mois est déjà importé pour ce compte. Le remplacer retire les rapprochements du relevé d'avant.");
       return [
         tr("Ce mois est déjà importé pour ce compte. Le remplacer garde ce qui est déjà fait."),
         v.gardes ? pluriel(v.gardes, N_("{n} ligne traitée est gardée."), N_("{n} lignes traitées sont gardées.")) : "",

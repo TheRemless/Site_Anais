@@ -5,9 +5,9 @@
 --   * les parts validées, les propositions en attente et les refus passent sur la nouvelle ligne (mêmes identifiants : un net noté payé
 --     par la banque, une dépense au registre et sa pièce ne bougent pas) ;
 --   * l'état « ignoré » et la note suivent ; les questions de l'IA dont toutes les lignes se retrouvent aussi.
--- Une ligne se retrouve par son empreinte (date, heure, code, montant, solde, description) ; sinon par la date, le montant et le solde
--- (le même relevé en Excel puis en PDF n'écrit pas la description pareil) ; sinon par la date, l'heure, le code, le montant et la
--- description (une opération ajoutée plus haut décale les soldes). Toujours seulement si la paire est unique des deux côtés.
+-- Une ligne se retrouve par son empreinte (date, heure, code, montant, solde, description) ; sinon par la date, l'heure, le code, le
+-- montant et la description (une opération ajoutée plus haut décale les soldes) ; sinon par la date, le montant et le solde (le même
+-- relevé en Excel puis en PDF n'écrit pas la description pareil). Toujours seulement si la paire est unique des deux côtés.
 -- Et les comptes connus (banque_contreparties, migration 203) retiennent désormais QUEL client ou partenaire, pas seulement le genre,
 -- avec un rattrapage des validations passées.
 -- Ce qui ne se retrouve pas suit la règle d'avant (banque_import_annuler_interne, migration 206, inchangée).
@@ -31,22 +31,24 @@ language sql stable security definer set search_path = public, pg_temp as $$
        b as (select id, empreinte, date, heure, code, description, montant, solde, count(*) over (partition by empreinte) n from banque_mouvements where import_id = p_nouveau),
        -- 1. La même ligne, à la lettre.
        un as (select a.id as ancien, b.id as nouveau from a join b on a.empreinte = b.empreinte where a.n = 1 and b.n = 1),
-       -- 2. Même date, montant et solde (description ou heure lues autrement).
-       ra as (select *, count(*) over (partition by date, montant, solde) k from a where id not in (select u.ancien from un u)),
-       rb as (select *, count(*) over (partition by date, montant, solde) k from b where id not in (select u.nouveau from un u)),
-       deux as (select ra.id as ancien, rb.id as nouveau from ra join rb on ra.date = rb.date and ra.montant = rb.montant and ra.solde = rb.solde
-                 where ra.k = 1 and rb.k = 1 and (ra.heure = rb.heure or ra.heure = '' or rb.heure = '')),
-       -- 3. Même date, heure, code, montant et description (une opération ajoutée plus haut dans le mois décale tous les soldes).
-       sa as (select *, count(*) over (partition by date, heure, code, montant, upper(description)) k from a where id not in (select u.ancien from un u union all select d.ancien from deux d)),
-       sb as (select *, count(*) over (partition by date, heure, code, montant, upper(description)) k from b where id not in (select u.nouveau from un u union all select d.nouveau from deux d))
+       -- 2. Même date, heure, code, montant et description (une opération ajoutée plus haut dans le mois décale tous les soldes).
+       sa as (select *, count(*) over (partition by date, heure, code, montant, upper(description)) k from a where id not in (select u.ancien from un u)),
+       sb as (select *, count(*) over (partition by date, heure, code, montant, upper(description)) k from b where id not in (select u.nouveau from un u)),
+       deux as (select sa.id as ancien, sb.id as nouveau from sa join sb on sa.date = sb.date and sa.heure = sb.heure and sa.code = sb.code and sa.montant = sb.montant and upper(sa.description) = upper(sb.description)
+                 where sa.k = 1 and sb.k = 1 and sa.heure <> ''),
+       -- 3. Même date, montant et solde (le relevé en Excel puis en PDF n'écrit pas la description pareil).
+       ra as (select *, count(*) over (partition by date, montant, solde) k from a where id not in (select u.ancien from un u union all select d.ancien from deux d)),
+       rb as (select *, count(*) over (partition by date, montant, solde) k from b where id not in (select u.nouveau from un u union all select d.nouveau from deux d))
   select u.ancien, u.nouveau from un u
   union all
   select d.ancien, d.nouveau from deux d
   union all
-  select sa.id, sb.id from sa join sb on sa.date = sb.date and sa.heure = sb.heure and sa.code = sb.code and sa.montant = sb.montant and upper(sa.description) = upper(sb.description)
-   where sa.k = 1 and sb.k = 1 and sa.heure <> ''
+  select ra.id, rb.id from ra join rb on ra.date = rb.date and ra.montant = rb.montant and ra.solde = rb.solde
+   where ra.k = 1 and rb.k = 1 and (ra.heure = rb.heure or ra.heure = '' or rb.heure = '')
 $$;
 revoke all on function banque_lignes_reprises(uuid, uuid) from public, anon, authenticated;
+-- La fonction « banque » l'appelle (à vide) pour savoir si la base garde ce qui est fait, avant de le promettre.
+grant execute on function banque_lignes_reprises(uuid, uuid) to service_role;
 
 -- Appelée par banque_import_remplacer seule (droits vérifiés par elle), tant que le nouveau relevé est encore à l'écart.
 create or replace function banque_reprendre(p_ancien uuid, p_nouveau uuid) returns void
@@ -63,6 +65,8 @@ begin
   for p in select * from banque_lignes_reprises(p_ancien, p_nouveau) loop
     select * into v from banque_mouvements where id = p.ancien;
     update banque_mouvements set statut = v.statut, note = v.note where id = p.nouveau;
+    -- La fiche de salaire qui cite la ligne la suit : sinon une seconde fiche s'émettait pour le même versement.
+    update paie_fiches set mouvement_bancaire_id = p.nouveau where mouvement_bancaire_id = p.ancien;
     -- Un rapprochement défait qui avait créé une dépense reste sur l'ancienne ligne : sa dépense est annulée avec elle (R409-05).
     update banque_rapprochements r set mouvement_id = p.nouveau
      where r.mouvement_id = p.ancien
@@ -84,6 +88,18 @@ end
 $$;
 revoke all on function banque_reprendre(uuid, uuid) from public, anon, authenticated;
 
+-- Une fiche émise reste figée ; seule la reprise d'un relevé remplacé peut changer la ligne de banque qu'elle cite.
+create or replace function paie_figer_fiche() returns trigger language plpgsql set search_path = public, pg_temp as $$
+begin
+  if coalesce(current_setting('gestion.banque_reprise', true), '') = 'on' and (to_jsonb(new) - 'mouvement_bancaire_id') = (to_jsonb(old) - 'mouvement_bancaire_id') then return new; end if;
+  if old.statut = 'annulee'
+     or (to_jsonb(new) - array['statut', 'annulee_le', 'annulee_jour', 'annulee_par', 'motif_annulation']) is distinct from (to_jsonb(old) - array['statut', 'annulee_le', 'annulee_jour', 'annulee_par', 'motif_annulation']) then
+    raise exception 'paie_refus:figee' using errcode = '42501', hint = 'Une fiche émise ne se modifie pas : annulez-la, puis émettez-en une nouvelle.';
+  end if;
+  return new;
+end
+$$;
+
 create or replace function banque_salaires_garde_mouvement() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
 begin
   if auth.uid() is null or coalesce(a_permission(old.entite_id, 'salaires.voir'), false) then return new; end if;
@@ -99,6 +115,7 @@ language plpgsql security definer set search_path = public, pg_temp as $$
 declare
   a banque_imports;
   n banque_imports;
+  v_salaires uuid[];
 begin
   select * into a from banque_imports where id = p_ancien for update;
   if not found then raise exception 'Import introuvable' using errcode = 'P0002'; end if;
@@ -108,10 +125,18 @@ begin
     raise exception 'Remplacement impossible' using errcode = '22023';
   end if;
   perform set_config('gestion.banque_annulation', 'on', true);
+  -- Les lignes de salaire de l'ancien relevé, relevées avant que leurs parts ne partent sur les nouvelles lignes.
+  select coalesce(array_agg(x.id), '{}') into v_salaires from banque_salaire_directs(a.organisation_id) x(id) join banque_mouvements m on m.id = x.id where m.import_id = a.id;
   perform banque_reprendre(a.id, n.id);
   perform banque_import_annuler_interne(a.id, n.id);
   update banque_imports set statut = 'garde' where id = n.id;
   update banque_imports set statut = 'remplace', remplace_par = n.id where id = a.id;
+  -- L'ancienne ligne de salaire reste masquée (migration 213) : une trace refusée, comme celle que laisse l'annulation d'un relevé.
+  insert into banque_rapprochements (organisation_id, entite_id, mouvement_id, lot, cible, montant, origine, raison, statut)
+  select m.organisation_id, m.entite_id, m.id, gen_random_uuid(), 'salaire', abs(m.montant), 'regle', 'Ligne reprise par le relevé qui remplace (import annulé)', 'refuse'
+    from banque_mouvements m
+   where m.id = any (v_salaires)
+     and not exists (select 1 from banque_rapprochements r where r.mouvement_id = m.id and (r.cible = 'salaire' or r.categorie = 'salaires') and r.raison like '%(import annulé)');
 end
 $$;
 
@@ -140,11 +165,21 @@ declare
   v_client uuid := nullif(apprendre ->> 'client_id', '')::uuid;
   v_partenaire uuid := nullif(apprendre ->> 'partenaire_id', '')::uuid;
   v_categorie text := left(coalesce(apprendre ->> 'categorie', ''), 40);
+  v_plusieurs boolean := false;
 begin
   -- Migration 360 : qui, exactement. L'écran envoie souvent le genre seul (« client », « partenaire ») : la personne se lit sur les fiches
   -- des parts validées de ce mouvement, quand elles désignent toutes la même. Sinon rien n'est deviné.
-  if v_genre = 'client' and v_client is null then v_client := banque_client_du_mouvement(m.id); end if;
-  if v_genre = 'partenaire' and v_partenaire is null then v_partenaire := banque_partenaire_du_mouvement(m.id); end if;
+  if v_genre = 'client' and v_client is null then
+    v_client := banque_client_du_mouvement(m.id);
+    -- Deux clients différents sur le même versement : le compte n'est à aucun des deux, ce qui était retenu s'efface.
+    v_plusieurs := (select count(distinct d.client_id) from banque_rapprochements r join paiements p on p.id = r.cible_id join dossiers d on d.id = p.dossier_id
+                     where r.mouvement_id = m.id and r.statut = 'valide' and r.cible in ('paiement', 'rembourse_client')) > 1;
+  end if;
+  if v_genre = 'partenaire' and v_partenaire is null then
+    v_partenaire := banque_partenaire_du_mouvement(m.id);
+    v_plusieurs := (select count(distinct x.partenaire_id) from banque_rapprochements r join reservations_nets n on n.id = r.cible_id join reservations x on x.id = n.reservation_id
+                     where r.mouvement_id = m.id and r.statut = 'valide' and r.cible in ('net', 'commission', 'rembourse_recu')) > 1;
+  end if;
   -- Un client, un partenaire ou une catégorie d'une autre organisation (ou inconnus) ne s'apprennent pas (relecture R407-05).
   if v_client is not null and not exists (select 1 from clients c where c.id = v_client and organisation_de(c.entite_id) = m.organisation_id) then v_client := null; end if;
   if v_partenaire is not null and not exists (select 1 from partenaires p where p.id = v_partenaire and organisation_de(p.entite_id) = m.organisation_id) then v_partenaire := null; end if;
@@ -158,8 +193,8 @@ begin
             v_categorie, left(coalesce(apprendre ->> 'libelle', ''), 120), auth.uid())
     on conflict (organisation_id, banque, compte) where compte <> '' do update set
       genre = excluded.genre,
-      client_id = coalesce(excluded.client_id, case when banque_contreparties.genre = excluded.genre then banque_contreparties.client_id end),
-      partenaire_id = coalesce(excluded.partenaire_id, case when banque_contreparties.genre = excluded.genre then banque_contreparties.partenaire_id end), categorie = excluded.categorie,
+      client_id = case when v_plusieurs then null else coalesce(excluded.client_id, case when banque_contreparties.genre = excluded.genre then banque_contreparties.client_id end) end,
+      partenaire_id = case when v_plusieurs then null else coalesce(excluded.partenaire_id, case when banque_contreparties.genre = excluded.genre then banque_contreparties.partenaire_id end) end, categorie = excluded.categorie,
       libelle = case when excluded.libelle <> '' then excluded.libelle else banque_contreparties.libelle end,
       nom = case when excluded.nom <> '' then excluded.nom else banque_contreparties.nom end,
       vu_fois = banque_contreparties.vu_fois + 1, dernier_le = now(), maj_par = auth.uid();
@@ -169,8 +204,8 @@ begin
             v_categorie, left(coalesce(apprendre ->> 'libelle', ''), 120), auth.uid())
     on conflict (organisation_id, nom_cle) where compte = '' do update set
       genre = excluded.genre,
-      client_id = coalesce(excluded.client_id, case when banque_contreparties.genre = excluded.genre then banque_contreparties.client_id end),
-      partenaire_id = coalesce(excluded.partenaire_id, case when banque_contreparties.genre = excluded.genre then banque_contreparties.partenaire_id end), categorie = excluded.categorie,
+      client_id = case when v_plusieurs then null else coalesce(excluded.client_id, case when banque_contreparties.genre = excluded.genre then banque_contreparties.client_id end) end,
+      partenaire_id = case when v_plusieurs then null else coalesce(excluded.partenaire_id, case when banque_contreparties.genre = excluded.genre then banque_contreparties.partenaire_id end) end, categorie = excluded.categorie,
       libelle = case when excluded.libelle <> '' then excluded.libelle else banque_contreparties.libelle end,
       vu_fois = banque_contreparties.vu_fois + 1, dernier_le = now(), maj_par = auth.uid();
   end if;
@@ -194,5 +229,82 @@ with vus as (
 )
 update banque_contreparties k set client_id = coalesce(vus.client_id, k.client_id), partenaire_id = coalesce(vus.partenaire_id, k.partenaire_id)
   from vus where k.id = vus.id;
+
+-- Un relevé remplacé ou annulé ne reçoit plus de geste : un écran en retard répondait « fait » sans rien changer sur la ligne gardée.
+create or replace function banque_ignorer(p_mouvement uuid, p_note text) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  m banque_mouvements;
+begin
+  select * into m from banque_mouvements where id = p_mouvement for update;
+  if not found then raise exception 'Mouvement introuvable' using errcode = 'P0002'; end if;
+  if not coalesce(banque_peut(m.entite_id, 'banque.rapprocher'), false) then raise exception 'Droit « banque.rapprocher » manquant' using errcode = '42501'; end if;
+  if (select statut from banque_imports where id = m.import_id) <> 'garde' then raise exception 'Relevé annulé ou remplacé' using errcode = '22023'; end if;
+  if exists (select 1 from banque_rapprochements where mouvement_id = m.id and statut = 'valide') then raise exception 'Mouvement déjà rapproché' using errcode = '22023'; end if;
+  update banque_mouvements set statut = 'ignore', note = left(btrim(coalesce(p_note, '')), 500) where id = m.id;
+  update banque_rapprochements set statut = 'refuse', decide_le = now(), decide_par = auth.uid() where mouvement_id = m.id and statut = 'propose';
+end
+$$;
+
+create or replace function banque_rouvrir(p_mouvement uuid) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  m banque_mouvements;
+begin
+  select * into m from banque_mouvements where id = p_mouvement for update;
+  if not found then raise exception 'Mouvement introuvable' using errcode = 'P0002'; end if;
+  if not coalesce(banque_peut(m.entite_id, 'banque.rapprocher'), false) then raise exception 'Droit « banque.rapprocher » manquant' using errcode = '42501'; end if;
+  if (select statut from banque_imports where id = m.import_id) <> 'garde' then raise exception 'Relevé annulé ou remplacé' using errcode = '22023'; end if;
+  update banque_rapprochements set statut = 'refuse', decide_le = now(), decide_par = auth.uid(), raison = left(raison || ' (rouvert)', 500)
+   where mouvement_id = m.id and statut = 'valide';
+  update banque_mouvements set statut = 'a_expliquer', note = '' where id = m.id;
+  perform banque_mouvement_recalculer(m.id);
+end
+$$;
+
+-- Annuler un relevé (206), avec la condition de la 360 sur la dépense reproposée.
+create or replace function banque_import_annuler_interne(p_import uuid, p_nouveau uuid) returns void
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  i banque_imports;
+  x record;
+  cible banque_mouvements;
+begin
+  select * into i from banque_imports where id = p_import for update;
+  if not found or i.statut <> 'garde' then return; end if;
+  -- Réglage de transaction lu par les gardes d'écriture des dépenses (migration 213, masquage des salaires) : une annulation de relevé
+  -- touche des dépenses que la personne ne voit pas forcément, elle passe quand même (relecture R409-01).
+  perform set_config('gestion.banque_annulation', 'on', true);
+  update banque_imports set statut = 'annule', annule_le = now(), annule_par = auth.uid() where id = i.id;
+  for x in
+    select dep.id, dep.entite_id, dep.categorie, dep.libelle, r.montant, m.empreinte,
+           p_nouveau is not null and (dep.piece is not null or btrim(dep.note) <> '') as garder
+      from banque_depenses dep
+      join banque_rapprochements r on r.id = dep.rapprochement_id
+      join banque_mouvements m on m.id = r.mouvement_id
+     where m.import_id = i.id and dep.annule_le is null
+       and not exists (select 1 from banque_rapprochements y join banque_mouvements my on my.id = y.mouvement_id
+                        where y.cible = 'depense' and y.cible_id = dep.id and y.statut = 'valide' and my.import_id <> i.id)
+     for update of dep
+  loop
+    if not x.garder then
+      update banque_depenses set annule_le = now() where id = x.id;
+      continue;
+    end if;
+    select * into cible from banque_mouvements where import_id = p_nouveau and empreinte = x.empreinte and montant < 0 order by rang limit 1;
+    -- Migration 360 : la ligne retrouvée garde son état ; ignorée ou déjà expliquée, elle ne reçoit plus de proposition.
+    if found and cible.statut not in ('ignore', 'rapproche') then
+      insert into banque_rapprochements (organisation_id, entite_id, mouvement_id, lot, cible, cible_id, cible_entite_id, montant, categorie, libelle, origine, confiance, raison, statut)
+      values (cible.organisation_id, cible.entite_id, cible.id, gen_random_uuid(), 'depense', x.id, x.entite_id, least(x.montant, abs(cible.montant)), x.categorie,
+              left(x.libelle, 200), 'regle', 90, 'Dépense du relevé remplacé, avec sa pièce ou sa note.', 'propose');
+      update banque_mouvements set statut = 'propose' where id = cible.id and statut = 'a_expliquer';
+    end if;
+  end loop;
+  update banque_rapprochements r set statut = 'refuse', decide_le = now(), decide_par = auth.uid(), raison = left(r.raison || ' (import annulé)', 500)
+    from banque_mouvements m where m.id = r.mouvement_id and m.import_id = i.id and r.statut in ('propose', 'valide');
+  update banque_questions set statut = 'close' where import_id = i.id and statut = 'ouverte';
+end
+$$;
+revoke all on function banque_import_annuler_interne(uuid, uuid) from public, anon, authenticated;
 
 commit;

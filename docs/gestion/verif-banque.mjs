@@ -412,6 +412,58 @@ const B1 = await mvJan(AV_B, 2, 90, 105, "av1-decale", "2027-04-10");
 r = await essaie(comptable, "select banque_import_remplacer($1, $2)", [AV_A, AV_B]);
 ok(r.ok && (await un("select statut from banque_mouvements where id = $1", [B1])).statut === "rapproche", `360 : soldes décalés, la ligne validée se retrouve ${r.err || ""}`);
 
+// ---- 360, relecture du 14.12.2026 : les cinq défauts reproduits -------------------------------------------------------------------
+const imp360 = async (periode, statut, lettre) => (await un(`insert into banque_imports (organisation_id, entite_id, compte_id, periode, source, fichier, empreinte, solde_debut, solde_fin, importe_par, statut)
+  values ($1, $2, $3, $7, 'xls', 'essai.xls', repeat($4, 64), 0, 0, $5, $6) returning id`, [Z, SECRET, CPT, lettre, admin, statut, periode])).id;
+const mv360 = async (imp, rang, montant, solde, description, jour, contrepartie = "{}") => (await un(`insert into banque_mouvements (import_id, compte_id, organisation_id, entite_id, rang, date, heure, code, description, montant, solde, contrepartie, empreinte)
+  values ($1, $2, $3, $4, $5, $6, '10:00', 'X', $7, $8, $9, $10, $11) returning id`, [imp, CPT, Z, SECRET, rang, jour, description, montant, solde, contrepartie, [jour, montant, solde, description].join("|")])).id;
+// 1. Soldes décalés : la description passe avant le solde.
+const D_A = await imp360("2027-05", "garde", "6");
+const ALICE = await mv360(D_A, 1, -100, 900, "ALICE", "2027-05-03");
+const BOB = await mv360(D_A, 2, -100, 800, "BOB", "2027-05-03");
+exige(await essaie(comptable, "select banque_classer($1, $2)", [ALICE, [{ cible: "autre", libelle: "Loyer Alice" }]]), "360-1 : Alice");
+exige(await essaie(comptable, "select banque_ignorer($1, 'Note de Bob')", [BOB]), "360-1 : Bob");
+const D_B = await imp360("2027-05", "annule", "7");
+await mv360(D_B, 1, 100, 1100, "AJOUT", "2027-05-02");
+const ALICE2 = await mv360(D_B, 2, -100, 1000, "ALICE", "2027-05-03");
+const BOB2 = await mv360(D_B, 3, -100, 900, "BOB", "2027-05-03");
+r = await essaie(comptable, "select banque_import_remplacer($1, $2)", [D_A, D_B]);
+const etat360 = async (id) => un("select statut, note from banque_mouvements where id = $1", [id]);
+ok(r.ok && (await etat360(ALICE2)).statut === "rapproche" && (await etat360(BOB2)).statut === "ignore" && (await etat360(BOB2)).note === "Note de Bob", `360-1 : chaque décision suit sa ligne ${r.err || ""}`);
+// 5. Un écran en retard ne défait rien sur le relevé remplacé, et le dit.
+for (const [sql, p] of [["select banque_rouvrir($1)", [ALICE]], ["select banque_ignorer($1, 'x')", [BOB]]]) {
+  r = await essaie(comptable, sql, p);
+  ok(!r.ok && /annulé ou remplacé/.test(r.err), `360-5 : geste refusé sur le relevé remplacé ${r.err || "passé"}`);
+}
+// 2. La fiche de salaire suit ; l'ancienne ligne reste masquée, même sans compte ni nom et avec une description différente.
+const E_A = await imp360("2027-06", "garde", "8");
+const PAYE = await mv360(E_A, 1, -900, -900, "VIREMENT XLS", "2027-06-02");
+exige(await essaie(comptable, "select banque_classer($1, $2)", [PAYE, [{ cible: "salaire", libelle: "Salaire" }]]), "360-2 : salaire");
+const E_B = await imp360("2027-06", "annule", "9");
+const PAYE2 = await mv360(E_B, 1, -900, -900, "VIREMENT PDF", "2027-06-02");
+r = await essaie(comptable, "select banque_import_remplacer($1, $2)", [E_A, E_B]);
+ok(r.ok && (await un("select $1::uuid in (select banque_salaire_mouvements($2)) a", [PAYE, Z])).a && (await un("select $1::uuid in (select banque_salaire_mouvements($2)) a", [PAYE2, Z])).a, `360-2 : ancienne et nouvelle ligne de salaire restent masquées ${r.err || ""}`);
+ok((await un("select prosrc from pg_proc where proname = 'paie_figer_fiche'")).prosrc.includes("gestion.banque_reprise") && (await un("select prosrc from pg_proc where proname = 'banque_reprendre'")).prosrc.includes("update paie_fiches"), "360-2 : la fiche de salaire suit sa ligne");
+// 3. Ligne ignorée après une dépense annotée : aucune proposition cachée.
+const F_A = await imp360("2027-07", "garde", "a");
+const DEPI = await mv360(F_A, 1, -70, -70, "ACHAT", "2027-07-02");
+exige(await essaie(comptable, "select banque_classer($1, $2)", [DEPI, [{ cible: "depense", categorie: "frais_bancaires", libelle: "Achat annoté" }]]), "360-3 : dépense");
+await db.query("update banque_depenses set note = 'reçu' where libelle = 'Achat annoté'");
+exige(await essaie(comptable, "select banque_rouvrir($1)", [DEPI]), "360-3 : rouvrir");
+exige(await essaie(comptable, "select banque_ignorer($1, '')", [DEPI]), "360-3 : ignorer");
+const F_B = await imp360("2027-07", "annule", "b");
+const DEPI2 = await mv360(F_B, 1, -70, -70, "ACHAT", "2027-07-02");
+r = await essaie(comptable, "select banque_import_remplacer($1, $2)", [F_A, F_B]);
+ok(r.ok && (await un("select count(*)::int n from banque_rapprochements where mouvement_id = $1 and statut = 'propose'", [DEPI2])).n === 0, `360-3 : pas de proposition sur une ligne ignorée ${r.err || ""}`);
+// 4. Un versement pour deux clients : le compte n'est à aucun des deux.
+const cliD = (await un("insert into clients (entite_id, prenom, nom) values ($1, 'Autre', 'Essai') returning id", [SECRET])).id;
+const dosD = (await un("insert into dossiers (entite_id, client_id, ref) values ($1, $2, 'ESSAI-360B') returning id", [SECRET, cliD])).id;
+const pay2 = async (dos) => (await un("insert into paiements (entite_id, dossier_id, date, montant, moyen) values ($1, $2, '2027-08-01', 300, 'virement') returning id", [SECRET, dos])).id;
+const G = await imp360("2027-08", "garde", "c");
+const DEUX = await mv360(G, 1, 600, 600, "DEPOT", "2027-08-01", '{"banque": "014", "compte": "5550002222"}');
+exige(await essaie(comptable, "select banque_classer($1, $2)", [DEUX, [{ cible: "paiement", cible_id: await pay2(dosC), montant: 300, apprendre: { genre: "client" } }, { cible: "paiement", cible_id: await pay2(dosD), montant: 300, apprendre: { genre: "client" } }]]), "360-4 : deux clients");
+ok((await un("select client_id from banque_contreparties where organisation_id = $1 and compte = '5550002222'", [Z])).client_id === null, "360-4 : deux clients sur un versement, aucun n'est retenu");
+
 // Option retirée : plus rien ne se lit.
 await db.query("update organisations set options = array_remove(options, 'banque') where id = $1", [Z]);
 ok((await voir(comptable)) === 0, "option retirée : plus rien ne se lit");

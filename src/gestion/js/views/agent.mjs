@@ -756,7 +756,7 @@ export async function vueAgent(idOuvert = "") {
       if (!conv) {
         const b = sessionStorage.getItem(CLE_BROUILLON);
         // Posée avant que l'écran soit dans la page : la hauteur de la zone se reprend à l'affichage suivant (texte coupé sur téléphone).
-        if (b) (sessionStorage.removeItem(CLE_BROUILLON), (champ.value = b), ajuster(), requestAnimationFrame(ajuster));
+        if (b) (sessionStorage.removeItem(CLE_BROUILLON), (champ.value = [champ.value.trim(), b].filter(Boolean).join("\n\n")), champ.dispatchEvent(new Event("input")), requestAnimationFrame(ajuster));
         // La vue « À faire » de WhatsApp : sa question part au clic de la personne, une seule fois.
         questionBoite = questionBoiteAOuvrir(brutQ, { entiteId: etat.entiteId });
       }

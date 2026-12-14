@@ -1759,7 +1759,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       for (let i = 0; i < idsPaiements.length; i += 100) paiementsVises.push(...(verifie(await sb.from("paiements").select("id, entite_id, dossier_id, montant, date").in("id", idsPaiements.slice(i, i + 100))) || []));
       // Pièces par mouvement (migration 218) et phrase traduite par l'IA (fonction « banque ») : pas encore en ligne. L'écran ne montre ni l'un
       // ni l'autre tant que la capacité n'est pas là : aucun geste sans effet.
-      return { autresParts, paiementsVises, capacites: { justificatifs: false, phrase: false }, imports, imp, mouvements: verifie(mv) || [], rapprochements: verifie(rp) || [], questions: verifie(qs), depenses: verifie(dp) || [], categories: verifie(cats), contreparties: verifie(contr) || [], justificatifs: [], contexte: {} };
+      return { autresParts, paiementsVises, capacites: { justificatifs: false, phrase: false }, imports, imp, mouvements: verifie(mv) || [], rapprochements: verifie(rp) || [], questions: verifie(qs), depenses: verifie(dp) || [], categories: verifie(cats), contreparties: contr.error ? null : contr.data || [], justificatifs: [], contexte: {} };
     },
     // Toutes les parts validées sur des fiches, tous relevés confondus (colonnes lisibles en direct, migration 205) : les questions de la comptabilité
     // partent de la fiche et demandent si la banque la prouve.
