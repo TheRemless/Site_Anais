@@ -599,6 +599,11 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     mode: "supabase",
     // Les gestes de la fiche dossier (migrations 265 à 267) : le code se charge à l'ouverture d'une fiche, pas au démarrage.
     ...Object.fromEntries(["paiementRetirer", "paiementRetablir", "resteGarder", "resteRouvrir", "servicesAnnuler", "annulationDefaire", "annulationPrevenue", "servicesRetablir", "annexesDossier"].map((nom) => [nom, async (...a) => (await import("./store-supabase-fiche.mjs")).methodesFicheBase({ sb, verifie })[nom](...a)])),
+    // Corriger ses erreurs (migrations 340 à 343) : le catalogue est relu ensuite. L'appel garde le code SQL (fonction absente : PGRST202).
+    async rpc(nom, args) {
+      catalogueAChange = true;
+      return verifieAvecCode(await sb.rpc(nom, args));
+    },
     ecouter,
     ecouterWhatsApp,
     // L'Assistant en équipe (migration 133) : les conversations et les cartes de l'équipe en direct, sur un canal à part. Seul le nom de la
@@ -874,6 +879,10 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         throw new Error(error.message);
       }
       return data;
+    },
+    // Prix du site (migration 330) : l'état et chaque écriture passent par une fonction de la base, qui contrôle le droit et l'état lu.
+    async prixSite(action, args = {}) {
+      return verifieAvecCode(await sb.rpc(`prix_site_${action}`, args));
     },
     // Demandes du site et WhatsApp reliés (migration 72). La base vérifie tout et rend { relie, motif, demande | conversation } ;
     // null tant que la fonction manque (l'outil ne relie rien et le dit discrètement).
@@ -1722,7 +1731,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       const debut = `${periode}-01`;
       const [a, m] = periode.split("-").map(Number);
       const fin = new Date(Date.UTC(a, m, 0)).toISOString().slice(0, 10);
-      const [mv, rp, qs, dp, cats] = await Promise.all([
+      const [mv, rp, qs, dp, cats, contr] = await Promise.all([
         // Par les fonctions : les lignes de salaire arrivent avec leur montant sans leur détail à qui n'a pas « salaires.voir » (migration
         // 213 ; la lecture directe ne les rend pas), libellé et raison masqués à qui ne voit pas la cible (migration 205).
         imp ? sb.rpc("banque_mouvements_import", { p_import: imp.id }) : { data: [], error: null },
@@ -1730,6 +1739,8 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
         imp ? sb.from("banque_questions").select("*").eq("import_id", imp.id).order("cree_le") : { data: [], error: null },
         sb.rpc("banque_depenses_mois", { p_entite: compte.entite_id, p_debut: debut, p_fin: fin }),
         sb.from("banque_categories").select("*").eq("organisation_id", compte.organisation_id).order("ordre"),
+        // Les comptes connus (migration 203). La base ne rend à chacun que ce qu'il a le droit de voir (salaires, migration 213).
+        sb.from("banque_contreparties").select("id, banque, compte, nom_cle, nom, genre, client_id, partenaire_id, categorie, libelle, vu_fois, dernier_le, clients(prenom, nom), partenaires(nom)").eq("organisation_id", compte.organisation_id).order("dernier_le", { ascending: false }).limit(1000),
       ]);
       // Les parts validées des autres relevés sur les mêmes fiches (la base compte tous les mois) : colonnes lisibles en direct (migration 205),
       // les lignes de salaire ne sont pas rendues à qui ne les voit pas (213).
@@ -1757,7 +1768,7 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
       for (let i = 0; i < idsPaiements.length; i += 100) paiementsVises.push(...(verifie(await sb.from("paiements").select("id, entite_id, dossier_id, montant, date").in("id", idsPaiements.slice(i, i + 100))) || []));
       // Pièces par mouvement (migration 218) et phrase traduite par l'IA (fonction « banque ») : pas encore en ligne. L'écran ne montre ni l'un
       // ni l'autre tant que la capacité n'est pas là : aucun geste sans effet.
-      return { autresParts, paiementsVises, capacites: { justificatifs: false, phrase: false }, imports, imp, mouvements: verifie(mv) || [], rapprochements: verifie(rp) || [], questions: verifie(qs), depenses: verifie(dp) || [], categories: verifie(cats), justificatifs: [], contexte: {} };
+      return { autresParts, paiementsVises, capacites: { justificatifs: false, phrase: false }, imports, imp, mouvements: verifie(mv) || [], rapprochements: verifie(rp) || [], questions: verifie(qs), depenses: verifie(dp) || [], categories: verifie(cats), contreparties: contr.error ? null : contr.data || [], justificatifs: [], contexte: {} };
     },
     // Toutes les parts validées sur des fiches, tous relevés confondus (colonnes lisibles en direct, migration 205) : les questions de la comptabilité
     // partent de la fiche et demandent si la banque la prouve.
@@ -2245,6 +2256,34 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     // ---- Import de tableurs et champs propres (migrations 187 à 189, 29.11.2026) -------------------------------------------------
     // Comme verifie(), mais le code SQL de l'erreur suit (42501 : refus de droit), pour que l'écran dise lequel.
     // Une table ou une fonction pas encore créée (migration pas appliquée) : aucun champ, aucun import (l'écran le dit), rien ne casse.
+    // « Mes automatismes » (migration 355) : ce qui a été fait ou écarté. null tant que la migration n'est pas appliquée (l'écran le garde
+    // alors sur l'appareil). Par paquets : les clés sont longues et vont dans l'adresse.
+    // Lecture bornée par les marques de l'entreprise, jamais par le nombre de réservations : les plus récentes, mille par requête, dix au plus.
+    async automatismesFaits(entiteId, cles) {
+      if (!cles.length) return [];
+      const voulues = new Set(cles);
+      const out = [];
+      for (let page = 0; page < 10; page++) {
+        const { data, error } = await sb.from("automatismes_faits").select("cle, statut").eq("entite_id", entiteId).order("cree_le", { ascending: false }).order("id").range(page * 1000, page * 1000 + 999);
+        if (error && (error.code === "42P01" || error.code === "PGRST205")) return null;
+        const lot = verifie({ data, error });
+        out.push(...lot.filter((x) => voulues.has(x.cle)));
+        if (lot.length < 1000) break;
+      }
+      return out;
+    },
+    async noterAutomatisme(ligne) {
+      const { error } = await sb.from("automatismes_faits").upsert(ligne, { onConflict: "entite_id,cle" });
+      if (error && (error.code === "42P01" || error.code === "PGRST205")) return null;
+      verifieAvecCode({ data: true, error });
+      return true;
+    },
+    async oublierAutomatisme(entiteId, cle) {
+      const { error } = await sb.from("automatismes_faits").delete().eq("entite_id", entiteId).eq("cle", cle);
+      if (error && (error.code === "42P01" || error.code === "PGRST205")) return null;
+      verifie({ data: true, error });
+      return true;
+    },
     async champsDefinitions() {
       const { data, error } = await sb.from("champs_definitions").select("*").order("objet").order("ordre").order("libelle");
       if (error && (error.code === "42P01" || error.code === "PGRST205" || /does not exist|Could not find the table/i.test(error.message || ""))) return [];

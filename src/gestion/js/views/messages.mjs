@@ -1,7 +1,9 @@
 // Messages types : la fenêtre « Copier un message » (depuis une réservation ou un dossier) et l'écran qui les gère.
-import { reglages, estAdmin, enregistrerReglages, modeTaxi, thaiPresent } from "../etat.mjs";
+import { reglages, estAdmin, enregistrerReglages, modeTaxi } from "../etat.mjs";
 import { h, champ, modal, confirmer, toast, icone } from "../ui.mjs";
 import { uid, messagesDefautPour } from "../defauts.mjs";
+import { usagesPerso, variableDuChamp, RE_VARIABLE_CHAMP } from "../variables-agence-calc.mjs";
+import { definitionsConnues, chargerChamps } from "./champs.mjs";
 import { remplirGabarit, destinataireMessage, gabaritsPropose, gabaritsManquants, gabaritsRemis, langueClient } from "../operations-calc.mjs";
 import { chiffres, sansAccents } from "../partenaires-calc.mjs";
 import { barreFiltres, plierSections } from "./commun.mjs";
@@ -33,9 +35,9 @@ const destinataires = () => (modeTaxi() ? DESTINATAIRES.map(([pour, nom]) => [po
 const COMMISSIONS = new Set(["commission", "commissions"]);
 const visible = (m) => destinataireMessage(m) !== "partenaire" || (modeTaxi() && COMMISSIONS.has(m.cle));
 // Noms lisibles des variables, pour dire ce qui manque.
-export const NOMS_VARIABLES = { client: N_("nom du client"), prenom: N_("prénom"), date: N_("date"), hotel: N_("hôtel"), heure: N_("heure de pickup"), personnes: N_("personnes"), prestation: N_("service"), partenaire: N_("partenaire"), reference: N_("référence"), lien_avis: N_("lien d'avis Google"), contact: N_("contact du partenaire"), dropoff: N_("lieu de dépose"), prix: N_("prix"), entreprise: N_("entreprise"), services: N_("services"), total: N_("total"), bonjour: N_("formule d'appel") };
+export const NOMS_VARIABLES = { email: N_("e-mail de l'entreprise"), adresse: N_("adresse de l'entreprise"), whatsapp: N_("WhatsApp de l'entreprise"), client: N_("nom du client"), prenom: N_("prénom"), date: N_("date"), hotel: N_("hôtel"), heure: N_("heure de pickup"), personnes: N_("personnes"), prestation: N_("service"), partenaire: N_("partenaire"), reference: N_("référence"), lien_avis: N_("lien d'avis Google"), contact: N_("contact du partenaire"), dropoff: N_("lieu de dépose"), prix: N_("prix"), entreprise: N_("entreprise"), services: N_("services"), total: N_("total"), bonjour: N_("formule d'appel") };
 // Modèles par défaut de l'entreprise ouverte. Celle dont le client lit l'anglais (Secret, Taxi) n'en reçoit jamais en français.
-const defautsEntreprise = () => messagesDefautPour(reglages()).filter((m) => langueClient(reglages()) !== "en" || m.langue !== "fr");
+export const defautsEntreprise = () => messagesDefautPour(reglages()).filter((m) => langueClient(reglages()) !== "en" || m.langue !== "fr");
 const nomLangue = (code) => (LANGUES.find(([c]) => c === code) || [code, code])[1];
 
 // Usages d'un message, en liste fermée (audit n° 41) : c'est l'usage qui dit quand l'outil propose le message (le bouton « Message client »
@@ -66,11 +68,12 @@ USAGES.push(
   { cle: "annulation_meteo", pour: "client", libelle: N_("Annulation (météo ou autre raison)"), modes: modesMeteo },
   { cle: "relance_solde", pour: "client", libelle: N_("Relance du solde en retard"), modes: ["sur_mesure"] }
 );
-const modeEntreprise = () => (modeTaxi() ? "taxi" : reglages().fonctionnement === "excursions" ? "excursions" : "sur_mesure");
+export const modeEntreprise = () => (modeTaxi() ? "taxi" : reglages().fonctionnement === "excursions" ? "excursions" : "sur_mesure");
 export const usagesProposes = (mode) => USAGES.filter((u) => u.modes.includes(mode));
-const libelleUsage = (cle) => {
+export const libelleUsage = (cle) => {
   const u = USAGES.find((x) => x.cle === cle);
-  return u ? tr(u.libelle) : cle ? tr("« {cle} » (ancien usage)", { cle }) : tr("Aucun : seulement choisi à la main");
+  const perso = u ? null : usagesPerso(reglages()).find((x) => x.cle === cle);
+  return u ? tr(u.libelle) : perso ? perso.libelle : cle ? tr("« {cle} » (ancien usage)", { cle }) : tr("Aucun : seulement choisi à la main");
 };
 
 async function copier(texte) {
@@ -92,6 +95,8 @@ export function ouvrirMessage({ titre = tr("Copier un message"), vars = {}, cle 
   const tous = modeles || gabaritsPropose(messagesTypes(), defautsEntreprise(), { pour, langue, cle }).liste;
   if (!tous.length) return toast(pour === "partenaire" ? tr("Aucun message type pour les partenaires. Créez-en dans l'écran Messages.") : tr("Aucun message type pour les clients. Créez-en dans l'écran Messages."), true);
   const texte = h("textarea", { id: "msg-texte", rows: 11 });
+  // Les noms des champs de l'agence, pour dire lesquels manquent dans ce message.
+  chargerChamps();
   // La langue choisie la dernière fois pour ce numéro est reprise : Anaïs ne la rechoisit pas à chaque message au même client.
   const empreinte = (t) => [...t].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) | 0, 7).toString(36); // le numéro lui-même ne s'écrit pas dans le stockage
   // Numéro d'un partenaire thaï : le format local (081…) prend +66 ; celui d'un client, jamais deviné.
@@ -113,17 +118,31 @@ export function ouvrirMessage({ titre = tr("Copier un message"), vars = {}, cle 
   }
   // Ce que le gabarit réclame et que la réservation ne donne pas (heure, hôtel…) : dit avant l'envoi plutôt que découvert par le client.
   const manque = h("p", { class: "bandeau-info", role: "status", hidden: true });
+  // Un mot resté entre accolades partirait tel quel : dit tant qu'il est dans le texte.
+  const brut = h("p", { class: "bandeau-info", role: "alert", hidden: true });
+  const majBrut = () => {
+    const restes = [...new Set(texte.value.match(/\{\w+\}/g) || [])];
+    brut.hidden = !restes.length;
+    brut.textContent = restes.length ? tr("Non rempli : {liste}. Corrigez le texte avant de l'envoyer.", { liste: restes.join(" ") }) : "";
+  };
+  texte.addEventListener("input", majBrut);
   const aucun = h("p", { class: "bandeau-info", role: "status", hidden: true }, tr("Aucun message « {usage} » dans cette langue : choisissez-en un, ou créez-le dans l'écran Messages.", { usage: cle }));
+  const nomVariable = (k) => {
+    if (NOMS_VARIABLES[k]) return tr(NOMS_VARIABLES[k]);
+    const d = (definitionsConnues() || []).find((x) => k === variableDuChamp(x));
+    return d ? d.libelle : k;
+  };
   function remplir() {
     const m = tous.find((x) => x.id === selGabarit.value);
     // `suite` : un paragraphe ajouté après le modèle, quel que soit le modèle choisi (la note du passeport pour Langkawi, par exemple).
     const vars = varsDe(selLangue.value);
     // Une variable vide (informations de paiement absentes, remboursement non écrit) ne laisse pas de paragraphe vide.
     texte.value = m ? `${remplirGabarit(m.corps, vars)}${suite ? `\n\n${suite}` : ""}`.replace(/\n{3,}/g, "\n\n").trim() : "";
+    majBrut();
     aucun.hidden = !!m || !cle;
-    const vides = m ? [...new Set([...m.corps.matchAll(/\{(\w+)\}/g)].map((x) => x[1]))].filter((k) => k in vars && !String(vars[k] ?? "").trim() && !["a_heure", "telephone", "moyens", "remboursement", "le_date", "raison", "signature"].includes(k)) : [];
+    const vides = m ? [...new Set([...m.corps.matchAll(/\{(\w+)\}/g)].map((x) => x[1]))].filter((k) => (k in vars || RE_VARIABLE_CHAMP.test(k)) && !String(vars[k] ?? "").trim() && !["a_heure", "telephone", "moyens", "remboursement", "le_date", "raison", "signature"].includes(k)) : [];
     manque.hidden = !vides.length;
-    manque.textContent = vides.length ? tr("À compléter dans le texte : {liste}.", { liste: vides.map((k) => NOMS_VARIABLES[k] ? tr(NOMS_VARIABLES[k]) : k).join(", ") }) : "";
+    manque.textContent = vides.length ? tr("À compléter dans le texte : {liste}.", { liste: vides.map(nomVariable).join(", ") }) : "";
   }
   remplirGabarits();
   const numero = normalise(telephone);
@@ -135,6 +154,7 @@ export function ouvrirMessage({ titre = tr("Copier un message"), vars = {}, cle 
       h("div", { class: "grille-form" }, champ(tr("Langue"), selLangue), champ(tr("Message type"), selGabarit)),
       aucun,
       manque,
+      brut,
       champ(tr("Texte, modifiable avant l'envoi"), texte),
       h(
         "div",
@@ -155,57 +175,14 @@ export const ouvrirRelanceSolde = (args) => import("./messages-dossier.mjs").the
 export const ouvrirModelesWhatsApp = (args) => import("./messages-dossier.mjs").then((m) => m.ouvrirModelesWhatsApp(args));
 
 // ---- Écran de gestion des messages types -----------------------------------------------------------------
-function formulaireMessage(m, apres) {
-  const titre = h("input", { id: "m-titre", value: m.titre || "", required: true });
-  // L'usage se choisit dans une liste : il décide quand le message est proposé, et donc son destinataire. Un ancien usage tapé à la main reste choisi.
-  const usages = usagesProposes(modeEntreprise());
-  const ancien = m.cle && !usages.some((u) => u.cle === m.cle) ? m.cle : null;
-  const cle = h("select", { id: "m-cle" }, ...usages.map((u) => h("option", { value: u.cle }, tr(u.libelle))), ancien ? h("option", { value: ancien }, libelleUsage(ancien)) : null, h("option", { value: "" }, libelleUsage("")));
-  cle.value = m.id ? m.cle || "" : (usages[0] || { cle: "" }).cle;
-  const actif = h("input", { id: "m-actif", type: "checkbox", checked: m.actif !== false });
-  const langue = h("select", { id: "m-langue" }, LANGUES.filter(([c]) => c !== "th" || m.langue === "th" || thaiPresent()).map(([c, l]) => h("option", { value: c }, l)));
-  langue.value = m.langue || "fr";
-  const corps = h("textarea", { id: "m-corps", rows: 10, required: true });
-  corps.value = m.corps || "";
-  return h(
-    "form",
-    {
-      class: "modal-corps",
-      onsubmit: async (e) => {
-        e.preventDefault();
-        const liste = messagesTypes().map((x) => ({ ...x }));
-        const u = USAGES.find((x) => x.cle === cle.value);
-        const valeurs = { id: m.id || uid(), pour: u ? u.pour : cle.value === ancien ? destinataireMessage(m) : "client", titre: titre.value.trim(), cle: cle.value, langue: langue.value, corps: corps.value.trim(), ...(actif.checked ? {} : { actif: false }) };
-        const i = liste.findIndex((x) => x.id === valeurs.id);
-        if (i >= 0) liste[i] = valeurs;
-        else liste.push(valeurs);
-        try {
-          await enregistrerReglages({ ...reglages(), messages: liste });
-          toast(tr("Message enregistré."));
-          apres();
-        } catch (err) {
-          toast(tr("Enregistrement impossible : {message}", { message: err.message }), true);
-        }
-      },
-    },
-    h("div", { class: "grille-form" }, champ(tr("Titre"), titre), champ(tr("Usage"), cle, tr("Quand l'outil propose ce message. Le même usage dans plusieurs langues : le bon est proposé selon la langue.")), champ(tr("Langue"), langue)),
-    h("label", { class: "case", for: "m-actif" }, actif, tr("Proposer ce message")),
-    h("p", { class: "aide" }, tr("Décoché, ni ce message ni le modèle de départ du même usage ne sont proposés : l'usage est désactivé dans cette langue.")),
-    champ(tr("Texte"), corps, tr("Variables : {client} {prenom} {date} {hotel} {heure} {a_heure} {personnes} {prestation} {partenaire} {reference} {entreprise} {telephone} {lien_avis}. Message avec le voucher : {pickup} {jour} {paiement} {ENTREPRISE}, seul {pickup} donne l'heure « around » d'un ramassage partagé. Envoi d'une facture : {bonjour} {numero} {total}")),
-    h("p", { class: "aide" }, tr("Relance du solde : {reste} {echeance} {moyens} {signature}. Report ou annulation : {le_date} {raison} {remboursement}.")),
-    h("div", { class: "actions" }, m.id ? h("button", { class: "danger", type: "button", onclick: async () => {
-      // Supprimer le seul message d'un usage fait revenir le modèle de départ : on le dit, et on renvoie vers « Proposer ce message ».
-      const defautRevient = defautsEntreprise().some((d) => d.cle === m.cle && d.langue === m.langue && !messagesTypes().some((x) => x.id !== m.id && x.cle === m.cle && x.langue === m.langue));
-      const texte = defautRevient ? tr("Supprimer « {titre} » ? Le modèle de départ de cet usage sera de nouveau proposé à sa place. Pour ne plus rien proposer, décochez plutôt « Proposer ce message ».", { titre: m.titre }) : tr("Supprimer « {titre} » ?", { titre: m.titre });
-      if (await confirmer(texte, tr("Supprimer"), true)) { await enregistrerReglages({ ...reglages(), messages: messagesTypes().filter((x) => x.id !== m.id) }); apres(); }
-    } }, tr("Supprimer")) : null, h("button", { class: "principal", type: "submit" }, tr("Enregistrer")))
-  );
-}
+// Le formulaire (usage, variables, aperçu) et les usages de l'agence sont dans message-editeur.mjs, chargé à l'ouverture.
+const editeur = () => import("./message-editeur.mjs");
 
 export function vueMessages() {
   const admin = estAdmin();
   const rafraichir = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
-  const ouvrir = (m) => { const fermer = modal(m.id ? tr("Modifier le message") : tr("Nouveau message type"), formulaireMessage(m, () => (fermer(), rafraichir())), { large: true }); };
+  const echec = (err) => toast(err.message, true);
+  const ouvrir = (m) => editeur().then((e) => { const fermer = modal(m.id ? tr("Modifier le message") : tr("Nouveau message type"), e.formulaireMessage(m, () => (fermer(), rafraichir())), { large: true }); }, echec);
   const tous = messagesTypes();
   // Le message qui part sous le voucher et la Booking confirmation (22.11.2026) : le « voucher » en anglais, sinon la « confirmation »,
   // comme gabaritConfirmationVoucher. Marqué « Utilisé sous le voucher » ; encore le modèle de départ, une ligne le dit.
@@ -273,7 +250,7 @@ export function vueMessages() {
     "div",
     { class: "lst lst-sec lst-messages", "data-titre": tr("Messages types") },
     teteSection({ titre: tr("Messages types") }),
-    h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Messages types")), h("p", { class: "sous" }, modeTaxi() ? tr("Au client : confirmation, avis. Au chauffeur : la commission des courses de la veille. À copier depuis une réservation.") : tr("Au client : confirmation, rappel de la veille, avis, météo, réponse à une demande. À copier depuis une réservation ou une demande."))), admin ? h("div", { class: "entete-actions" }, manquants.length ? h("button", { class: "secondaire", type: "button", onclick: ajouterManquants }, tr("Ajouter les modèles manquants")) : null, h("button", { class: "secondaire", type: "button", onclick: remettre }, tr("Remettre ceux de départ")), h("button", { class: "principal", type: "button", onclick: () => ouvrir({}) }, tr("Nouveau message"))) : null),
+    h("div", { class: "entete" }, h("div", null, h("h1", null, tr("Messages types")), h("p", { class: "sous" }, modeTaxi() ? tr("Au client : confirmation, avis. Au chauffeur : la commission des courses de la veille. À copier depuis une réservation.") : tr("Au client : confirmation, rappel de la veille, avis, météo, réponse à une demande. À copier depuis une réservation ou une demande."))), admin ? h("div", { class: "entete-actions" }, manquants.length ? h("button", { class: "secondaire", type: "button", onclick: ajouterManquants }, tr("Ajouter les modèles manquants")) : null, h("button", { class: "secondaire", type: "button", onclick: remettre }, tr("Remettre ceux de départ")), usagesPerso(reglages()).length ? h("button", { class: "secondaire", type: "button", onclick: () => editeur().then((e) => e.ouvrirUsages(rafraichir), echec) }, tr("Vos usages")) : null, h("button", { class: "principal", type: "button", onclick: () => ouvrir({}) }, tr("Nouveau message"))) : null),
     sousVoucher && sousVoucher.defaut ? h("p", { class: "aide note-voucher" }, tr("Utilisé sous le voucher : le modèle de départ « {titre} ».", { titre: sousVoucher.titre }), admin ? ` ${tr("Ajoutez les modèles manquants pour le modifier.")}` : "") : null,
     tous.length > 4 ? barre.noeud : null,
     zone,

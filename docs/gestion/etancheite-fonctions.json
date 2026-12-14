@@ -102,6 +102,10 @@
   }
  },
  "semis": {
+  "prix_sites": {"site_id": "{sites}", "liste_url": "https://{org}.example/prix-site.json"},
+  "prix_site_choix": {"site_id": "{sites}", "cle": "{marque}|option|ligne", "mode": "demande"},
+  "prix_site_phrases": {"site_id": "{sites}", "phrase_id": "{marque}#lead", "texte": "{marque} phrase réécrite", "source": "{marque} phrase"},
+  "prix_site_publications": {"site_id": "{sites}"},
   "agent_procedures": { "titre": "{marque} procédure", "quand": "{marque} quand", "corps": "{marque} corps de la procédure" },
   "usage_pauses": {"du": "2026-11-20 09:00:00+00", "au": "2026-11-20 09:30:00+00"},
   "retours_actes": {"genre": "envoi"},
@@ -455,6 +459,7 @@
    "statut": "propose"
   },
   "comptabilite_reponses": {"cle": "paiement:{paiements}", "empreinte": "{marque}", "reponse": "normal", "jusqua": null},
+  "automatismes_faits": {"cle": "a_semis:{dossiers}:{marque}", "statut": "fait"},
   "banque_questions": {
    "mouvements": [
     "{banque_mouvements}"
@@ -513,6 +518,14 @@
   ]
  },
  "fonctions": {
+  "transferer_partenaire": {"depuis": "migration-341-transferer-catalogue.sql", "appel": "select transferer_partenaire('{A.partenaires}', '{A.entite.2}', true)", "attendu": "refus", "temoin": "agit", "lu": "droits lus sur l'entreprise de la fiche puis sur la cible, même organisation exigée"},
+  "transferer_tarifs": {"depuis": "migration-341-transferer-catalogue.sql", "appel": "select transferer_tarifs(array['{A.prestations}']::uuid[], '{A.partenaires.2}', true)", "attendu": "refus", "temoin": "agit", "avant": "update prestations set partenaire_id = '{A.partenaires}', option_de = '{}', sur_place = false where id = '{A.prestations}'", "lu": "droits lus sur l'entreprise du partenaire cible et sur celle des tarifs"},
+  "fusionner_partenaires": {"depuis": "migration-342-fusion-partenaires.sql", "appel": "select fusionner_partenaires('{A.partenaires}', '00000000-0000-4000-8000-00000000c342')", "attendu": "refus", "temoin": "agit", "avant": "insert into partenaires (id, entite_id, nom, categorie) select '00000000-0000-4000-8000-00000000c342', entite_id, 'ZZA double', categorie from partenaires where id = '{A.partenaires}'", "lu": "les deux fiches de la même entreprise, droits d'écrire et de supprimer (migration 342)"},
+  "corbeille_catalogue": {"depuis": "migration-340-corbeille-catalogue.sql", "appel": "select corbeille_catalogue('{A.entite}')", "attendu": "refus", "temoin": "non-vide", "avant": "update corbeille set table_name = 'trajets', ligne = jsonb_build_object('id', '00000000-0000-4000-8000-00000000c340', 'entite_id', '{A.entite}', 'de', 'ZZA', 'vers', 'ZZA') where id = '{A.corbeille}'", "lu": "droits de voir et de supprimer les partenaires de l'entreprise demandée"},
+  "restaurer_catalogue": {"depuis": "migration-340-corbeille-catalogue.sql", "appel": "select restaurer_catalogue('{A.corbeille}')", "attendu": "refus", "temoin": "agit", "avant": "update corbeille set table_name = 'trajets', ligne = (select to_jsonb(t) || jsonb_build_object('id', '00000000-0000-4000-8000-00000000c341', 'partenaire_id', null, 'entite_id', corbeille.entite_id) from trajets t where t.id = '{A.trajets}'), liees = '{}' where id = '{A.corbeille}'", "lu": "droits lus sur l'entreprise de la ligne de corbeille"},
+  "annuler_transfert": {"depuis": "migration-341-transferer-catalogue.sql", "appel": "select annuler_transfert('{A.corbeille}')", "attendu": "refus", "temoin": "agit", "avant": "insert into partenaires (id, entite_id, nom) values ('00000000-0000-4000-8000-00000000c344', '{A.entite}', 'ZZA parti'); update corbeille set table_name = 'transfert', entite_id = '{A.entite.2}', ligne = jsonb_build_object('id', '00000000-0000-4000-8000-00000000c344'), liees = jsonb_build_object('fiche', jsonb_build_array(jsonb_build_object('groupe', 'autre', 'ordre', 1, 'taxi_defaut', false, 'vers', '{A.entite}')), 'genres', '[]'::jsonb, 'trajets', '[]'::jsonb, 'chauffeur', '[]'::jsonb, 'conversations', '[]'::jsonb, 'contreparties', '[]'::jsonb) where id = '{A.corbeille}'", "lu": "droits lus sur l'entreprise de départ puis ceux du déplacement (migration 341)"},
+  "rendre_retrait": {"depuis": "migration-340-corbeille-catalogue.sql", "appel": "select rendre_retrait('{A.clients}')", "attendu": "vide", "temoin": "agit", "avant": "update corbeille set table_name = 'retrait_client', entite_id = (select entite_id from clients where id = '{A.clients}'), supprime_par = '{A.admin}', supprime_le = now(), ligne = jsonb_build_object('id', '{A.clients}'), liees = '{\"memoire\": [], \"journal\": [], \"corrections\": [], \"conversations\": [], \"contreparties\": []}' where id = '{A.corbeille}'", "lu": "seulement la personne qui a supprimé, avec son droit d'écrire (migration 340)"},
+  "tarifs_en_lot": {"depuis": "migration-343-tarifs-en-lot.sql", "appel": "select tarifs_en_lot('{A.entite}', '[{\"id\": \"{A.prestations}\", \"attendu\": {\"groupe\": \"avant\"}, \"valeurs\": {\"groupe\": \"apres\"}}]'::jsonb)", "attendu": "refus", "temoin": "agit", "avant": "update prestations set groupe = 'avant', entite_id = '{A.entite}' where id = '{A.prestations}'", "lu": "security invoker : les politiques de prestations décident"},
   "noter_incident_assistant": {"appel": "select noter_incident_assistant('{A.agent_conversations}', 'outil', 'message', 'constat')", "attendu": "non", "temoin": "agit", "lu": "une conversation que l'appelant lit et dont il écrit les dossiers seulement (migration 290)"},
   "incident_assistant_noter": {"appel": "select incident_assistant_noter('{A.assistant_incidents}', 'analyse')", "attendu": "refus", "temoin": "agit", "lu": "peut_voir_retours() : l'éditeur seul", "avant": "update profils set plateforme = true where user_id = '{A.admin}'"},
   "incident_assistant_supprimer": {"appel": "select incident_assistant_supprimer('{A.assistant_incidents}')", "attendu": "refus", "temoin": "agit", "lu": "peut_voir_retours() : l'éditeur seul", "avant": "update profils set plateforme = true where user_id = '{A.admin}'"},
@@ -1149,6 +1162,13 @@
    "attendu": "refus",
    "temoin": "agit"
   },
+  "prix_site_ouvrir": {"appel": "select prix_site_ouvrir()", "attendu": "vide", "temoin": "non-vide", "avant": "update entites set prix_du_site = true where id in ('{A.entite}', '{A.entite.2}')", "lu": "le seul site de l'organisation de l'appelant, après le droit sur chacune de ses entreprises"},
+  "prix_site_ecrire": {"appel": "select prix_site_ecrire('{A.sites}', '[{\"cle\":\"a|b|c\",\"mode\":\"demande\",\"lu\":0}]')", "attendu": "refus", "temoin": "agit", "avant": "update entites set prix_du_site = true where id in ('{A.entite}', '{A.entite.2}')"},
+  "prix_site_reecrire": {"appel": "select prix_site_reecrire('{A.sites}', '[{\"id\":\"page#lead\",\"texte\":\"un texte\",\"source\":\"un autre\",\"lu\":0}]')", "attendu": "refus", "temoin": "agit", "avant": "update entites set prix_du_site = true where id in ('{A.entite}', '{A.entite.2}')"},
+  "prix_site_revenir": {"appel": "select prix_site_revenir('{A.sites}', null, 0)", "attendu": "refus", "temoin": "agit", "avant": "update entites set prix_du_site = true where id in ('{A.entite}', '{A.entite.2}')"},
+  "prix_site_publier": {"appel": "select prix_site_publier('{A.sites}', 0, null, '{A.admin}', '{}')", "attendu": "refus", "temoin": "agit", "avant": "update entites set prix_du_site = true where id in ('{A.entite}', '{A.entite.2}'); delete from prix_site_publications where site_id = '{A.sites}'"},
+  "prix_site_reconstruire": {"appel": "select prix_site_reconstruire('{A.sites}')", "attendu": "refus", "temoin": "agit", "avant": "update entites set prix_du_site = true where id in ('{A.entite}', '{A.entite.2}'); update prix_sites set publication_id = '{A.prix_site_publications}' where site_id = '{A.sites}'"},
+  "prix_site_publies": {"appel": "select prix_site_publies('{A.sites}')", "attendu": "vide", "temoin": "accepte", "lu": "publique pour le build du site (sans compte) ; une personne connectée ne reçoit rien d'un site qui n'est pas de son organisation"},
   "publie_sur_le_site": {
    "appel": "select publie_sur_le_site('{A.entite}')",
    "attendu": "vide",

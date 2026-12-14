@@ -1,0 +1,47 @@
+{
+  "id": "reglage-rappel-veille",
+  "titre": "« La veille de chaque excursion, prépare le message de rappel »",
+  "origine": "lot assistant du 14.12.2026",
+  "incident": "",
+  "entreprise": "excursions",
+  "messages": [
+    "La veille de chaque excursion, prépare le message de rappel au client"
+  ],
+  "etapes": [
+    {
+      "outil": "proposer_automatisme",
+      "entree": {
+        "titre": "Rappel la veille",
+        "action": "creer",
+        "regle": "",
+        "quand": "avant",
+        "jours": "1",
+        "info": "",
+        "sorte": "f:excursion",
+        "type_partenaire": "",
+        "partenaire": "",
+        "reglement": "",
+        "alors": "message",
+        "texte": "",
+        "pour": "client",
+        "modele": "rappel",
+        "langue": "",
+        "raison": ""
+      },
+      "reglages": {
+        "automatismes": [
+          {
+            "quand": "avant",
+            "jours": 1,
+            "sorte": "f:excursion",
+            "alors": "message",
+            "pour": "client"
+          }
+        ]
+      }
+    }
+  ],
+  "modele": {
+    "genre": "reglage"
+  }
+}

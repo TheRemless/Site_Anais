@@ -3,12 +3,15 @@
 
 import { langueActive, N_ } from "./i18n.mjs";
 import { chiffres, estLigneSupplement, estLigneOption, ligneOption, prefixeProgramme, libelleClient, libelleUnite, quantiteParDefaut } from "./partenaires-calc.mjs";
+import { netSuivi } from "./prix-calc.mjs";
 import { SUR_PLACE, CHEZ_NOUS, commissionNulle, modeReglement, montantLigne, nombreTexte } from "./calc.mjs";
 import { estTaxi } from "./taxi-calc.mjs";
 import { sortieBanque } from "./sortie-banque-calc.mjs";
 import { langueDocuments } from "./documents-reglages-calc.mjs";
 import { estRetourDepart, trajetPourChauffeur, DROPOFF_RETOUR } from "./trajet-calc.mjs";
 import { siegesLus, siegesAnglais } from "./sieges-calc.mjs";
+import { variablesChamps, RE_VARIABLE_CHAMP } from "./variables-agence-calc.mjs";
+import { genreDeService } from "./genres-service-calc.mjs";
 
 export { SUR_PLACE, CHEZ_NOUS, modeReglement };
 
@@ -161,10 +164,11 @@ export const langueClient = (regl) => langueDocuments(regl);
 // WhatsApp (décision du 06.12.2026). Agence (sur mesure) en français, excursions et taxi en anglais, quelle que soit la langue réglée pour les documents.
 export const langueMessageEntreprise = (regl) => (!regl || !regl.fonctionnement || regl.fonctionnement === "sur_mesure" ? "fr" : "en");
 
-// Remplit les {variables} d'un gabarit ; une variable inconnue reste telle quelle, une variable vide disparaît.
+// Remplit les {variables} d'un gabarit ; une variable inconnue reste telle quelle, une variable vide disparaît. Un champ de l'agence non
+// rempli ({champ_…}, {dossier_…}, {fiche_…}) est une variable vide : il disparaît aussi.
 export function remplirGabarit(texte, vars = {}) {
   return String(texte || "")
-    .replace(/\{(\w+)\}/g, (m, k) => (k in vars ? (vars[k] === null || vars[k] === undefined ? "" : String(vars[k])) : m))
+    .replace(/\{(\w+)\}/g, (m, k) => (k in vars ? (vars[k] === null || vars[k] === undefined ? "" : String(vars[k])) : RE_VARIABLE_CHAMP.test(k) ? "" : m))
     .replace(/[ \t]+\n/g, "\n")
     .trim();
 }
@@ -247,6 +251,9 @@ export function variablesMessage({ reservation = {}, client = {}, dossier = {}, 
     telephone: entreprise.telephone || "",
     // Lien d'avis Google de l'entreprise (réglages) : jamais inventé, vide s'il n'est pas renseigné.
     lien_avis: entreprise.lien_avis || "",
+    // Coordonnées (quand l'écran les donne) et champs de l'agence, pour les messages écrits par l'agence elle-même.
+    ...Object.fromEntries(["email", "adresse", "whatsapp"].filter((k) => k in entreprise).map((k) => [k, entreprise[k] || ""])),
+    ...variablesChamps({ reservation, dossier, client, langue }),
   };
 }
 
@@ -725,16 +732,27 @@ export function modeTrajet(trajet) {
 
 // `partenaire` (facultatif) : pour une réservation à la main chez une compagnie de bateaux (points d'embarquement sur sa fiche), un billet.
 // `trajet` (facultatif) : le trajet de la base lié à la réservation, pour un trajet par la route (voucher de transfert, pas un billet de bateau).
-export function typeVoucher(reservation, prestation, partenaire = null, trajet = null) {
+export function typeVoucher(reservation, prestation, partenaire = null, trajet = null, genres = []) {
   const choisi = modeleChoisi(reservation);
   if (choisi) return choisi === SANS_VOUCHER ? null : choisi;
-  return typeVoucherDeduit(reservation, prestation, partenaire, trajet);
+  return typeVoucherDeduit(reservation, prestation, partenaire, trajet, genres);
 }
 
-// La déduction d'avant (prestation, trajet, mots du libellé) : la valeur par défaut du menu « Modèle de voucher ».
+// Le modèle réglé au catalogue (14.12.2026) : sur le tarif (`details.modele_voucher`), sinon sur le genre de service (`genres_service`).
+// Rend un modèle, « aucun », ou "" (rien de réglé : la déduction d'après les mots décide, comme avant).
+export function modeleDuCatalogue(reservation, prestation, genres = []) {
+  const tarif = modeleChoisi({ details: { modele_voucher: (prestation && prestation.details && prestation.details.modele_voucher) || "" } });
+  if (tarif) return tarif;
+  const genre = genres.length ? genreDeService(genres, reservation, prestation) : null;
+  return genre && genre.modele ? modeleChoisi({ details: { modele_voucher: genre.modele } }) : "";
+}
+
+// La valeur par défaut du menu « Modèle de voucher » : ce que le catalogue dit, sinon la déduction (prestation, trajet, mots du libellé).
 // Un trajet de la base : un billet de bateau, sauf un trajet tout par la route (minivan, bus) qui reçoit le voucher de transfert. Un trajet
 // mixte (bateau puis minivan, ou l'inverse) garde le billet : le client embarque et le check-in au quai s'imprime. Trajet inconnu : billet.
-export function typeVoucherDeduit(reservation, prestation, partenaire = null, trajet = null) {
+export function typeVoucherDeduit(reservation, prestation, partenaire = null, trajet = null, genres = []) {
+  const regle = modeleDuCatalogue(reservation, prestation, genres);
+  if (regle) return regle === SANS_VOUCHER ? null : regle;
   if (reservation.trajet_id) return trajet && modeTrajet(trajet) === "route" ? "transfert" : "billet";
   if (!prestation && partenaire && ((partenaire.regles && partenaire.regles.points_embarquement && partenaire.regles.points_embarquement.length) || /speed ?boat|ferry/i.test(partenaire.nom || ""))) return "billet";
   const f = prestation ? prestation.famille : "";
@@ -970,7 +988,7 @@ export function prixParPersonneVoucher({ prestation = null, montant = null, adul
 // le numéro, le modèle, l'opérateur et ce que le voucher lisait dans la prestation, le trajet et la fiche du partenaire, plus une empreinte
 // de ce qu'il imprimait. Ensuite, une réservation, un client ou un paiement qui change donne une autre empreinte : « modifié depuis l'envoi ».
 // Seuls les champs que le voucher imprime comptent : une note interne, un net ou une trace d'avis ne changent pas l'empreinte.
-const CHAMPS_EMPREINTE_DETAILS = [...new Set([...Object.values(CHAMPS_VOUCHER).flat(), "modele_voucher", "jours"])];
+const CHAMPS_EMPREINTE_DETAILS = [...new Set([...Object.values(CHAMPS_VOUCHER).flat(), "modele_voucher", "jours", "champs_voucher"])];
 const stable = (v) => (Array.isArray(v) ? `[${v.map(stable).join(",")}]` : v && typeof v === "object" ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(",")}}` : JSON.stringify(v === undefined ? null : v));
 // FNV-1a sur 32 bits : assez pour reconnaître un changement, sans dépendance.
 function hacher(texte) {
@@ -1486,7 +1504,25 @@ export function contenuAvecSurPlace(contenu, r, valeur) {
 // ({ cle: "date_service" | "adultes" | "enfants", ... }). Rien n'est modifié sur place. L'heure du pickup ne figure pas sur la facture.
 // `tarifEnfant(ligne)` : le tarif enfant du catalogue de la ligne ({ unite, net }) ou null. Il dit si des enfants comptés au prix adulte le sont faute
 // de prix enfant ; sans lui, seule une réservation aux personnes reprises du dossier prend ce chemin.
-export function contenuAvecReservation(contenu, r, avant, apres, { tarifEnfant = null } = {}) {
+// `netDuTarif(ligne, { date, personnes })` : le net catalogue d'une ligne (netCatalogueLigne), ou null. Donné, le net écrit sur la ligne qui
+// venait du catalogue suit la nouvelle date et le nouveau groupe (netSuivi) ; à ne pas donner quand le net est déjà payé au partenaire.
+export function contenuAvecReservation(contenu, r, avant, apres, { tarifEnfant = null, netDuTarif = null } = {}) {
+  const res = lignesAvecReservation(contenu, r, avant, apres, tarifEnfant);
+  if (!netDuTarif) return res;
+  const ids = new Set([r.ligne_id, ...((r.details && r.details.lignes_ids) || [])].filter(Boolean));
+  const quand = (x) => ({ date: x.date_service || "", personnes: (Number(x.personnes && x.personnes.adultes) || 0) + (Number(x.personnes && x.personnes.enfants) || 0) || null });
+  let change = false;
+  const lignes = (((res.contenu || contenu) || {}).lignes || []).map((l) => {
+    if (!ids.has(l.id) || l.kind === "texte" || l.kind === "remise" || l.net === null || l.net === undefined || l.net === "") return l;
+    const v = netSuivi(Number(l.net), netDuTarif(l, quand(avant)), netDuTarif(l, quand(apres)));
+    if (v === Number(l.net)) return l;
+    change = true;
+    return { ...l, net: v };
+  });
+  return change ? { ...res, contenu: { ...(res.contenu || contenu), lignes } } : res;
+}
+
+function lignesAvecReservation(contenu, r, avant, apres, tarifEnfant) {
   const ids = new Set([r.ligne_id, ...((r.details && r.details.lignes_ids) || [])].filter(Boolean));
   const lignes = (contenu && contenu.lignes) || [];
   const toutes = lignes.filter((l) => ids.has(l.id) && l.kind !== "texte" && l.kind !== "remise");

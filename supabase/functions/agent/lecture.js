@@ -17,6 +17,7 @@
 import { estUnifie, marqueEntreprise, permissionsDans } from "./unifie.js";
 import { neutre } from "./whatsapp-lecture.js";
 import { vouchersPermis } from "./vouchers.js";
+import { tousLesPrix } from "../_socle/prix.js";
 
 export const NOM_OUTIL_LECTURE = "lire_donnees";
 export const LIMITE_DEFAUT = 20;
@@ -84,6 +85,24 @@ const texte = (champ, o = {}) => C("texte", (l) => court(l[champ]), { db: champ,
 const date = (champ, o = {}) => C("date", (l) => jour(l[champ]), { db: champ, ...o });
 const bool = (champ, o = {}) => C("bool", (l) => (typeof l[champ] === "boolean" ? l[champ] : null), { db: champ, ...o });
 const montant = (champ) => C("nombre", (l) => nombre(l[champ]), { classe: "montant" });
+// « High season 11-01 au 04-30 chaque année : 1800 (enfant 900) ; à partir de 6 personnes : 1500 », les prix de vente d'un tarif qui change.
+function textePeriodes(l) {
+  const palier = (t) => `à partir de ${t.de} personnes : ${t.prix ?? "prix habituel"}${t.enfant !== undefined && t.enfant !== null ? ` (enfant ${t.enfant})` : ""}`;
+  const periodes = (Array.isArray(l.saisons) ? l.saisons : []).map((s) => [`${s.nom ? `${s.nom} ` : ""}${s.du} au ${s.au}${s.annuel ? " chaque année" : ""} : ${s.prix ?? "prix habituel"}${s.enfant !== undefined && s.enfant !== null ? ` (enfant ${s.enfant})` : ""}`, ...(Array.isArray(s.paliers) ? s.paliers : []).map(palier)].join(", "));
+  return court([...periodes, ...(Array.isArray(l.paliers) ? l.paliers : []).map(palier)].join(" ; "), 600);
+}
+// Les nets par période et selon le groupe, avec les noms et les dates des périodes du tarif. La ligne de nets porte ses clés en colonnes
+// (lecture de la fonction) ou dans `details` (écran).
+function texteNetsPeriodes(l, ligneNet) {
+  const d = (ligneNet && (ligneNet.details || ligneNet)) || {};
+  const montants = (x) => [x.net !== undefined && x.net !== null ? `net ${x.net}` : "", x.net_enfant !== undefined && x.net_enfant !== null ? `net enfant ${x.net_enfant}` : ""].filter(Boolean).join(", ");
+  const paliers = (liste) => (Array.isArray(liste) ? liste : []).map((t) => `à partir de ${t.de} personnes : ${montants(t)}`);
+  const periodes = (Array.isArray(d.saisons) ? d.saisons : []).map((n) => {
+    const s = (Array.isArray(l.saisons) ? l.saisons : []).find((x) => x.id === n.id);
+    return s ? [`${s.nom ? `${s.nom} ` : ""}${s.du} au ${s.au}${s.annuel ? " chaque année" : ""} : ${montants(n) || "net habituel"}`, ...paliers(n.paliers)].join(", ") : "";
+  });
+  return court([...periodes, ...paliers(d.paliers)].filter(Boolean).join(" ; "), 600);
+}
 const reference = (genre, cle = "id") => C("ref", (l) => ref(genre, l[cle]), { genre, cle });
 const notes = (champ = "notes") => C("texte", (l) => libre(l[champ]), { classe: "libre" });
 const personnes = (cle) => C("nombre", (l) => entier((l.personnes || {})[cle] ?? l[cle]));
@@ -265,8 +284,12 @@ export const TABLES = {
       ...Object.fromEntries(["duree", "horaires", "inclus", "conditions", "capacite", "formule", "parc", "guide"].map((k) => [k, C("texte", (l) => libre(l[k], 400))])),
       partenaire: partenaireNom,
       prix_vente: montant("prix_vente"),
+      // Le prix habituel est « prix_vente » ; ici, ce qui le remplace par période ou selon le groupe.
+      periodes: C("texte", (l) => textePeriodes(l), { classe: "montant" }),
       net: C("nombre", (l, j) => nombre((j.prestations_nets.get(l.id) || {}).net), { classe: "net" }),
       net_enfant: C("nombre", (l, j) => nombre((j.prestations_nets.get(l.id) || {}).net_enfant), { classe: "net" }),
+      // « net » est le net habituel ; ici, ceux qui le remplacent par période ou selon le groupe.
+      net_periodes: C("texte", (l, j) => texteNetsPeriodes(l, j.prestations_nets.get(l.id)), { classe: "net" }),
     },
   },
   trajets: {
@@ -393,8 +416,8 @@ export const SELECTS = {
   partenaires: "id, entite_id, nom, nom_thai, categorie, groupe, role, actif, contact, regles, notes",
   partenaires_prives: "partenaire_id, entite_id, commission_regle, commissions",
   prestations:
-    "id, entite_id, partenaire_id, famille, groupe, libelle, libelle_en, unite, sur_place, actif, prix_vente, duree:details->>duree, horaires:details->>horaires, inclus:details->>inclus, conditions:details->>conditions, capacite:details->>capacite, formule:details->>formule, parc:details->>parc, guide:details->>guide",
-  prestations_nets: "prestation_id, entite_id, net, net_enfant",
+    "id, entite_id, partenaire_id, famille, groupe, libelle, libelle_en, unite, sur_place, actif, prix_vente, duree:details->>duree, horaires:details->>horaires, inclus:details->>inclus, conditions:details->>conditions, capacite:details->>capacite, formule:details->>formule, parc:details->>parc, guide:details->>guide, saisons:details->saisons, paliers:details->paliers",
+  prestations_nets: "prestation_id, entite_id, net, net_enfant, saisons:details->saisons, paliers:details->paliers",
   trajets: "id, entite_id, partenaire_id, de, vers, mode, depart, arrivee, duree, periode, bebe, actif, prix_adulte, prix_enfant",
   trajets_nets: "trajet_id, entite_id, net_adulte, net_enfant",
   documents: "id, entite_id, dossier_id, type, date_emission, envoye_le, contenu",
@@ -637,6 +660,8 @@ export async function lireDonnees(e, ctx, memo = {}) {
       if (["prix_vente", "prix_adulte", "prix_enfant", "total", "recu", "reste", "trop_percu", "a_rembourser", "montant", "prix_unitaire"].includes(k) && typeof v === "number") prix.push(v);
       if (["heure_pickup", "depart", "arrivee"].includes(k) && /^\d{1,2}:\d{2}$/.test(v)) heures.push(v.padStart(5, "0"));
     }
+  // Les prix des périodes et des paliers rendus sont des prix du catalogue.
+  if (rendues.some((o) => o.periodes)) for (const l of lignes.slice(debut, debut + rendues.length)) if (l.saisons || l.paliers) prix.push(...tousLesPrix(l));
   return {
     resultat: {
       table: e.table,

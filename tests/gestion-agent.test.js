@@ -209,7 +209,7 @@ test("entrées : un champ oublié prend sa valeur vide, un champ inconnu est ign
   assert.deepEqual(normaliserEntree("horaires_trajet", { de: "Lanta", vers: "Phi Phi", x: 1 }), { de: "Lanta", vers: "Phi Phi", date: "", adultes: 0, enfants: 0 });
   assert.equal(normaliserEntree("horaires_trajet", { de: "Lanta", vers: "Phi Phi", adultes: -1 }), null);
   assert.equal(normaliserEntree("horaires_trajet", { de: 3, vers: "Phi Phi" }), null);
-  assert.deepEqual(normaliserEntree("chercher_catalogue", { recherche: "4 islands" }), { recherche: "4 islands", famille: "tout" });
+  assert.deepEqual(normaliserEntree("chercher_catalogue", { recherche: "4 islands" }), { recherche: "4 islands", famille: "tout", date: "", personnes: 0 });
   // Une langue de réponse manquante n'a pas de valeur vide admise : refusé, l'agent doit la donner.
   assert.equal(normaliserEntree("proposer_reponse", { titre: "R", message: "Hello" }), null);
   const p = normaliserEntree("planifier_course", { date: "2026-11-21", points: [{ lieu: "A" }, { lieu: "B", arrivee_voulue: "16:00" }] });

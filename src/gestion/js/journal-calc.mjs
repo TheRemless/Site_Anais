@@ -3,6 +3,7 @@
 import { personnesTexte, STATUTS_RESERVATION } from "./operations-calc.mjs";
 import { tr, N_ } from "./i18n.mjs";
 import { instantLocal, debutJourLocal } from "./defauts-organisation.mjs";
+import { statutRenomme } from "./ecrans-calc.mjs";
 
 // Les bornes « du, au » du journal, en instants : minuit de l'organisation au début du « du » (compris), minuit du lendemain du « au » (exclu).
 // Un jour absent ou mal écrit ne borne pas. `ctx` : le contexte de l'organisation (fuseau).
@@ -65,7 +66,7 @@ export function valeurJournal(cle, v, ctx = {}) {
   if (cle === "client_id") return chercher(ctx.clients, (x) => [x.prenom, x.nom].filter(Boolean).join(" "));
   if (["responsable_id", "assignee_id", "fait_par"].includes(cle)) return (ctx.personnes && ctx.personnes.get(v)) || tr("une personne");
   if (cle === "personnes" && typeof v === "object") return personnesTexte(v) || "0";
-  if (cle === "statut" && STATUTS_RESERVATION[v]) return tr(STATUTS_RESERVATION[v]);
+  if (cle === "statut" && STATUTS_RESERVATION[v]) return statutRenomme("reservation", v) || tr(STATUTS_RESERVATION[v]);
   if (cle === "commission_corrigee_motif" && MOTIFS_CORRECTION_JOURNAL[v]) return tr(MOTIFS_CORRECTION_JOURNAL[v]);
   if (typeof v === "boolean") return v ? tr("oui") : tr("non");
   if (typeof v === "object" && !Array.isArray(v)) return detailsEnMots(v);

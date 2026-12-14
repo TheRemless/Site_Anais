@@ -1,0 +1,55 @@
+{
+  "id": "reglage-haute-saison",
+  "titre": "Une période de prix : le montant tapé, et lui seul",
+  "origine": "lot assistant du 14.12.2026",
+  "incident": "",
+  "entreprise": "excursions",
+  "messages": [
+    "Ajoute une haute saison du 15.12 au 15.01 à 2 900 THB sur Snorkel Rejeu"
+  ],
+  "etapes": [
+    {
+      "outil": "proposer_saison",
+      "entree": {
+        "titre": "Haute saison",
+        "tarif": "@snorkel",
+        "action": "ajouter",
+        "periode": "",
+        "nom": "Haute saison",
+        "du": "12-15",
+        "au": "01-15",
+        "chaque_annee": "oui",
+        "prix": "2900",
+        "enfant": "",
+        "net": "",
+        "net_enfant": "",
+        "raison": ""
+      },
+      "reglages": {
+        "saisons": {
+          "snorkel": [
+            [
+              "12-15",
+              "01-15",
+              2900
+            ]
+          ]
+        }
+      }
+    }
+  ],
+  "modele": {
+    "genre": "reglage"
+  },
+  "catalogue": {
+    "prestations": [
+      {
+        "alias": "snorkel",
+        "famille": "excursion",
+        "libelle": "Snorkel Rejeu",
+        "prix_vente": 2000,
+        "unite": "pp"
+      }
+    ]
+  }
+}

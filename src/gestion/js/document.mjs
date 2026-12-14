@@ -10,6 +10,14 @@ import { langueDuDocument, civiliteImprimee, numeroFiscalImprime } from "./docum
 const CIVILITES_EN = { Madame: "Mrs", Monsieur: "Mr", Mademoiselle: "Ms" };
 const lignes = (texte) => (texte || "").split("\n").filter((l) => l.trim() !== "");
 
+// Une ligne d'un document envoyé peut citer une fiche fusionnée depuis (migration 342) : le partenaire est alors celui du service réservé
+// sur elle, pour que le nom imprimé ne disparaisse pas.
+export function partenaireDeLigne(l, dossierId, reservations, existe) {
+  if (existe(l.partenaire_id)) return l.partenaire_id;
+  const r = (reservations || []).find((x) => x.dossier_id === dossierId && (x.ligne_id === l.id || ((x.details && x.details.lignes_ids) || []).includes(l.id)));
+  return (r && r.partenaire_id) || l.partenaire_id;
+}
+
 export function renderDocument({ type, doc, dossier, client: clientDuJour, reglages: reglagesDuJour, recu, nomPartenaire = () => "" }) {
   // Personne effacée (migration 248) : la facture émise garde le nom et l'adresse qui y étaient imprimés, la fiche ne les a plus.
   const client = (doc && doc.contenu && doc.contenu.client_fige) || clientDuJour;
@@ -68,7 +76,7 @@ export function renderDocument({ type, doc, dossier, client: clientDuJour, regla
     const m = new Map();
     for (const l of c.lignes) {
       if (!l.paye_sur_place || l.kind === "remise" || l.kind === "texte") continue;
-      const nom = (l.partenaire_id && nomPartenaire(l.partenaire_id)) || "";
+      const nom = (l.partenaire_id && nomPartenaire(l.partenaire_id, l)) || "";
       m.set(nom, (m.get(nom) || 0) + montantLigne(l));
     }
     const nommes = [...m.entries()].filter(([nom]) => nom);

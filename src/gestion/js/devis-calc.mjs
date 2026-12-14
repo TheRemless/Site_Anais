@@ -14,6 +14,7 @@ import { offreDepuisBase, auPrixCarte } from "./assistant-calc.mjs";
 import { libelleClient, personnesSupplementaires } from "./partenaires-calc.mjs";
 import { dateTexte, personnesTexte } from "./operations-calc.mjs";
 import { nombreTexte } from "./calc.mjs";
+import { netAu, tousLesNets } from "./prix-calc.mjs";
 
 // Même contrôle que la fonction agent (outils.js) : un 31 février ne passe pas.
 const dateValide = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
@@ -207,7 +208,7 @@ export function calculerDevis(donnees = {}, contexte = {}, { activeId = null, te
       if (accepte(sp.prix_libre)) return ligne(null, Number(sp.prix_libre), { origine: sp.prix_origine, prixAccepte: true });
       return manque("hors_catalogue");
     }
-    const base = offreDepuisBase(s.offre, personnes, contexte);
+    const base = offreDepuisBase(s.offre, { ...personnes, date: s.date }, contexte);
     // Un prix accepté reste le prix de vente même si la ligne du catalogue a disparu ou est masquée.
     if (!base) return accepte(sp.prix_carte) ? ligne(null, Number(sp.prix_carte), { origine: sp.prix_origine, prixAccepte: true }) : manque("introuvable");
     const p = base.genre === "prestation" ? base.source : null;
@@ -221,7 +222,8 @@ export function calculerDevis(donnees = {}, contexte = {}, { activeId = null, te
     // Plancher : un prix accepté pour plusieurs véhicules ne descend jamais au total des nets (net × véhicules). Sans net lisible, rien.
     if (accepte(sp.prix_carte)) {
       const o = auPrixCarte(base, sp.prix_carte, { pax: personnes, origine: sp.prix_origine });
-      const n = p ? ((nets.prestations_nets || []).find((x) => x.prestation_id === p.id) || {}).net : null;
+      // Le net de la période et du palier de ce service (prix-calc.mjs).
+      const n = p ? (netAu(p, (nets.prestations_nets || []).find((x) => x.prestation_id === p.id) || null, { date: s.date, personnes: nb }) || {}).net : null;
       const netTotal = Number(n) > 0 ? arrondi2(Number(n) * (vehicules || 1)) : null;
       return ligne(o, o.total, { origine: sp.prix_origine, ...infoVehicules, avertissement: "", prixAccepte: true, ...(netTotal !== null && Number(o.total) <= netTotal ? { sousNet: true } : {}) });
     }
@@ -294,6 +296,14 @@ export function netsDuDevis(devis, { prestations_nets = [], trajets_nets = [] } 
         ajouter(n.net, l.personnes.adultes);
         ajouter(n.net_enfant, l.personnes.enfants);
         somme(n.net, l.personnes.adultes, n.net_enfant, l.personnes.enfants);
+        // Les nets des périodes et des paliers ne partent pas non plus, à l'unité comme multipliés.
+        const duJour = netAu(l.tarif, n, { date: l.date, personnes: nbPersonnes(l.personnes) }) || n;
+        for (const v of [...tousLesNets(n).map((x) => x.montant), duJour.net, duJour.net_enfant]) {
+          ajouter(v, l.vehicules || 1);
+          ajouter(v, l.personnes.adultes);
+          ajouter(v, l.personnes.enfants);
+        }
+        somme(duJour.net, l.personnes.adultes, duJour.net_enfant, l.personnes.enfants);
       }
     if (l.offre.genre === "trajet")
       for (const n of trajets_nets.filter((x) => x.trajet_id === l.offre.id)) {

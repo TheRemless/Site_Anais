@@ -1,10 +1,11 @@
 import { h, vider, ajouter, modal, icone, saisie, suivreLargeur, puces as fabriquePuces } from "../ui.mjs";
 import { trier, tranche, compterFiltres } from "../mobile-calc.mjs";
 import { tr, pluriel, N_ } from "../i18n.mjs";
-import { libelleStatut, sommePaiements, nomFichier, formatDate } from "../calc.mjs";
+import { sommePaiements, nomFichier, formatDate } from "../calc.mjs";
 import { etat, imprimer, nomPartenaire, nomClient, peut } from "../etat.mjs";
 import { agentActif } from "../agent-calc.mjs";
-import { renderDocument } from "../document.mjs";
+import { renderDocument, partenaireDeLigne } from "../document.mjs";
+import { nomStatutDossier } from "../ecrans-calc.mjs";
 
 // Titre d'un service, d'une tâche ou d'un dossier qui mène au dossier : zone tactile de 44 px (voir .titre-lien), focus visible,
 // et un complément lu seulement par les lecteurs d'écran (« Ouvrir le dossier de … ») sans changer le texte visible.
@@ -18,7 +19,7 @@ export function lienDossier(contenu, dossierId, { classe = "" } = {}) {
 
 // Le statut est toujours écrit en toutes lettres, le point de couleur ne fait que l'accompagner.
 export function pastille(code) {
-  return h("span", { class: `statut s-${code}` }, h("span", { class: "point", "aria-hidden": "true" }), libelleStatut(code));
+  return h("span", { class: `statut s-${code}` }, h("span", { class: "point", "aria-hidden": "true" }), nomStatutDossier(code));
 }
 
 export function vide(titre, texte, action) {
@@ -364,11 +365,14 @@ export function montantRecu(doc, paiements) {
   return doc.contenu.montant_recu != null ? Number(doc.contenu.montant_recu) : sommePaiements(paiements);
 }
 
+// Une ligne d'un document envoyé peut citer une fiche fusionnée depuis (migration 342) : le nom est alors celui de la fiche de son service.
+const nomDeLigne = (doc) => (id, l) => nomPartenaire(partenaireDeLigne(l, doc.dossier_id, etat.db.reservations, nomPartenaire));
+
 export function feuille(doc) {
   const dossier = etat.db.dossiers.find((d) => d.id === doc.dossier_id);
   const client = etat.db.clients.find((c) => c.id === dossier.client_id);
   const paiements = etat.db.paiements.filter((p) => p.dossier_id === dossier.id);
-  return { noeud: renderDocument({ type: doc.type, doc, dossier, client, reglages: etat.db.reglages, recu: montantRecu(doc, paiements), nomPartenaire }), dossier, client };
+  return { noeud: renderDocument({ type: doc.type, doc, dossier, client, reglages: etat.db.reglages, recu: montantRecu(doc, paiements), nomPartenaire: nomDeLigne(doc) }), dossier, client };
 }
 
 export function pdf(doc) {

@@ -72,6 +72,7 @@ import { tourner } from "./boucle.js";
 import { simulateurDe } from "./simulation.js";
 import { MODELE_RELECTURE_DEFAUT } from "./relecture.js";
 import { creerLireTable, lireProcedures } from "./lecture-source.js";
+import { creerRegler, ecranMontreReglages } from "./regler-source.js";
 import { ENTREPRISES_UNIFIEES, modeUnifie, permissionsOutils, unifieAllume } from "./unifie.js";
 import { contenuSansLecturesBanque, retirerLecturesBanque } from "./banque-lecture.js";
 import { OUTILS_COMPTA, aUnAccesCompta, executerCompta, outilsEcriture, paiementsCandidats, questionsLiees } from "./compta-lecture.js";
@@ -655,20 +656,20 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     return p.includes("partenaires.lire") && p.includes("partenaires.nets");
   };
   const NETS_RES_AVANT_57 = "reservation_id, net_prevu, net_paye, paye_le, commission_prevue, commission_recue, commission_recue_le";
-  const PRESTATIONS_AVANT_130 = "id, famille, groupe, libelle, libelle_en, prix_vente, unite, sur_place, actif, partenaire_id, entite_id";
+  const PRESTATIONS_AVANT_130 = "id, famille, groupe, libelle, libelle_en, prix_vente, unite, sur_place, actif, partenaire_id, entite_id, saisons:details->saisons, paliers:details->paliers, enfant:details->>enfant";
   const COLONNES: Record<string, string> = {
     // entite_id : l'entreprise de chaque ligne, pour l'espace unifié (outils.js : entreprise du service, droits de la ligne). Les outils
     // ne le renvoient jamais tel quel.
     // option_de (migration 130) : les services qu'une option complète. Sans la migration, repli sur les colonnes d'avant (PRESTATIONS_AVANT_130).
     // capacite, formule, parc : trois clés de details seulement (le reste, long, ne part pas) ; elles distinguent deux lignes de même libellé.
-    prestations: "id, famille, groupe, libelle, libelle_en, prix_vente, unite, sur_place, actif, partenaire_id, entite_id, option_de, capacite:details->>capacite, formule:details->>formule, parc:details->>parc",
+    prestations: "id, famille, groupe, libelle, libelle_en, prix_vente, unite, sur_place, actif, partenaire_id, entite_id, option_de, capacite:details->>capacite, formule:details->>formule, parc:details->>parc, saisons:details->saisons, paliers:details->paliers, enfant:details->>enfant",
     trajets: "id, de, vers, mode, depart, arrivee, duree, prix_adulte, prix_enfant, bebe, periode, fenetres, actif, partenaire_id, entite_id",
     // regles : le mode de règlement du partenaire (« sur place » ou chez nous), lu par les outils, jamais renvoyé tel quel.
     // taxi_defaut : le chauffeur d'une course de Taxi, comme l'écran (la simulation des cartes).
     partenaires: "id, nom, actif, regles, entite_id, categorie, taxi_defaut",
     // Les nets et la règle de commission : vides pour qui n'a pas le droit « partenaires.nets » (RLS), et les outils ne les lisent qu'avec ce
     // droit (outils.js, voitNets). Avec lui, ils partent chez Claude (décision de Jérémy du 20.11.2026), jamais vers un client.
-    prestations_nets: "prestation_id, net, net_enfant",
+    prestations_nets: "prestation_id, net, net_enfant, saisons:details->saisons, paliers:details->paliers",
     trajets_nets: "trajet_id, net_adulte, net_enfant",
     partenaires_prives: "partenaire_id, commission_regle, commissions",
     hotels_lieux: "cle, nom, lieu, zone, localite, source_url, certitude, verifie, entite_id",
@@ -1361,7 +1362,10 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
   };
   // Les procédures de l'entreprise (lot C, procedures.js), lues avec la session ; null tant que la migration 310 n'est pas passée.
   const procedures = await lireProcedures(sb, idsEntites);
-  const ctx = { itineraire, editrice, historique: messages, entreprise: ent.data?.nom || "", lecture: true, lieeWhatsApp, lireTable: creerLireTable(sb), ...(procedures ? { procedures } : {}), fichiers: fichiersConv.map((f) => ({ id: f.id, nom: f.nom, media_type: f.media_type })), permissions: perms.data || [], ...(unifie ? { entites: unifie.entites, permissionsPar: unifie.permissionsPar } : {}), charger, chercherClients, dossierPour, parRef, hotelsPour, clientParRef, ...(whatsapp ? { whatsapp } : {}), ...(banque ? { banque } : {}), ...(compta ? { compta } : {}), ...(banque || compta ? { reserver, droitsStricts: () => droitsStricts!() } : {}), ...(apporteur ? { apporteur } : {}), servicesDuJour, entiteId, vouchers, aujourdhui, reglages, ors, simule: simules ? tempsSimule : null, estimerWeb, situerWeb, notes, moteur, lieuxMaps, maintenant: () => Date.now(), ...(telephoneWa ? { telephoneWa } : {}), ...(conversationAutreEntreprise ? { conversationAutreEntreprise } : {}), demandePersonne: typeof demande.texte === "string" ? demande.texte.slice(0, LONGUEUR_MAX) : "", ...(memoireOn && ecranMontreSouvenir(demande) ? { retenir: retenirAvec(sb, { entiteId, entites: idsEntites, conversationId: conv!.id, nets: lusNets }) } : {}), ...(memoireOn ? { souvenirsClients: souvenirsAvec(sb, { entites: idsEntites, nets: lusNets, choisir: souvenirsPourClient }) } : {}), noterProbleme };
+  // Régler l'outil depuis l'Assistant (regler.js, 14.12.2026) : pour qui a « reglages.ecrire » dans l'entreprise active ; lu à la demande.
+  // Seulement pour un écran qui sait montrer ces cartes (capacité déclarée) : la fonction peut être déployée avant l'écran.
+  const regler = ecranMontreReglages(demande) ? creerRegler(sb, { entiteId, organisationId: ent.data?.organisation_id || null, reglages, permissions: perms.data || [], aujourdhui }) : null;
+  const ctx = { itineraire, editrice, historique: messages, entreprise: ent.data?.nom || "", lecture: true, lieeWhatsApp, lireTable: creerLireTable(sb), ...(procedures ? { procedures } : {}), ...(regler ? { regler } : {}), fichiers: fichiersConv.map((f) => ({ id: f.id, nom: f.nom, media_type: f.media_type })), permissions: perms.data || [], ...(unifie ? { entites: unifie.entites, permissionsPar: unifie.permissionsPar } : {}), charger, chercherClients, dossierPour, parRef, hotelsPour, clientParRef, ...(whatsapp ? { whatsapp } : {}), ...(banque ? { banque } : {}), ...(compta ? { compta } : {}), ...(banque || compta ? { reserver, droitsStricts: () => droitsStricts!() } : {}), ...(apporteur ? { apporteur } : {}), servicesDuJour, entiteId, vouchers, aujourdhui, reglages, ors, simule: simules ? tempsSimule : null, estimerWeb, situerWeb, notes, moteur, lieuxMaps, maintenant: () => Date.now(), ...(telephoneWa ? { telephoneWa } : {}), ...(conversationAutreEntreprise ? { conversationAutreEntreprise } : {}), demandePersonne: typeof demande.texte === "string" ? demande.texte.slice(0, LONGUEUR_MAX) : "", ...(memoireOn && ecranMontreSouvenir(demande) ? { retenir: retenirAvec(sb, { entiteId, entites: idsEntites, conversationId: conv!.id, nets: lusNets }) } : {}), ...(memoireOn ? { souvenirsClients: souvenirsAvec(sb, { entites: idsEntites, nets: lusNets, choisir: souvenirsPourClient }) } : {}), noterProbleme };
   const modele = Deno.env.get("AGENT_MODELE") || MODELE_DEFAUT;
   // Avant de répondre (10.12.2026) : ce que chaque carte créera (simulation.js, les calculs de l'écran) et les contrôles (controles.js).
   Object.assign(ctx, { controles: true, simuler: simulateurDe({ charger, reglagesDe: (id: string) => (id === entiteId ? reglages : reglagesAutre), entiteId }) });

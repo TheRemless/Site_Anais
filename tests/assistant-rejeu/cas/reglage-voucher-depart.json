@@ -1,0 +1,43 @@
+{
+  "id": "reglage-voucher-depart",
+  "titre": "« Retire la ligne Departure Time des vouchers de transfert »",
+  "origine": "lot assistant du 14.12.2026",
+  "incident": "",
+  "entreprise": "excursions",
+  "messages": [
+    "Retire la ligne Departure Time des vouchers de transfert"
+  ],
+  "etapes": [
+    {
+      "outil": "proposer_voucher",
+      "entree": {
+        "titre": "Voucher de transfert",
+        "modele": "transfert",
+        "portee": "entreprise",
+        "pour": "",
+        "gestes": [
+          {
+            "geste": "masquer",
+            "ligne": "Departure Time",
+            "libelle": "",
+            "texte": "",
+            "langue": "",
+            "section": "",
+            "environ": ""
+          }
+        ],
+        "raison": ""
+      },
+      "reglages": {
+        "voucher_masques": {
+          "transfert": [
+            "heure_depart"
+          ]
+        }
+      }
+    }
+  ],
+  "modele": {
+    "genre": "reglage"
+  }
+}

@@ -524,7 +524,7 @@ test("R385-05 : quatre combinaisons écran et fonctions, jamais d'écriture que 
   const f = lire("supabase/functions/agent/index.ts");
   const ecran = lire("src/gestion/js/views/agent.mjs");
   // Écran nouveau : il déclare la capacité dans chaque envoi.
-  assert.match(ecran, /corps\.capacites = \[CAPACITE_SOUVENIR\];/);
+  assert.match(ecran, /corps\.capacites = \[CAPACITE_SOUVENIR, "reglages_outil"\];/);
   assert.equal(CAPACITE_SOUVENIR, "souvenir");
   // Fonction nouvelle : retenir seulement avec la capacité et la mémoire allumée ; outilsDuContexte ne le propose que si ctx.retenir existe.
   const nomsDe = (ctx) => outilsDuContexte(ctx).map((o) => o.name);

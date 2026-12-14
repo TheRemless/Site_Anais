@@ -24,3 +24,13 @@
 .historique-carte .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
 .historique-carte .tag { display: inline-flex; align-items: center; gap: 4px; }
 @media (max-width: 719px) { .historique-carte { align-items: stretch; } .historique-carte .actions { width: 100%; } .historique-carte .actions > * { flex: 1 1 0; min-height: var(--cible, 44px); justify-content: center; } }
+
+/* Cartes de réglage de l'outil (views/agent-cartes-outil.mjs). */
+.outil-quoi { color: var(--texte-2); }
+.outil-ligne { overflow-wrap: anywhere; }
+.outil-tarifs { margin: 0 0 8px; padding: 0; border: 0; min-width: 0; }
+.outil-tarifs legend { padding: 0; font-weight: 600; font-size: var(--texte-s); }
+.outil-tarifs .case { display: flex; align-items: center; gap: 8px; min-height: var(--cible, 44px); }
+.outil-actions { margin: 0; }
+.outil-actions button, .agent-carte .outil-suite button { min-height: var(--cible, 44px); }
+.outil-apercu { margin-top: 8px; }

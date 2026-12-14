@@ -77,7 +77,7 @@ export function recherchePartenaire(p, international = () => "") {
   const guichets = c.guichets || [];
   const numeros = [...(c.telephones || []).map((t) => t.numero), ...guichets.flatMap((g) => g.telephones || [])].filter(Boolean);
   return {
-    textes: [p.nom, p.nom_thai, p.categorie, p.role, c.personne, c.line, ...(c.emails || []), ...numeros, ...guichets.flatMap((g) => [g.lieu, g.email])],
+    textes: [p.nom, p.nom_thai, p.categorie, p.role, c.zone, ...Object.values(c.champs || {}).filter((v) => typeof v !== "boolean").map(String), c.personne, c.line, ...(c.emails || []), ...numeros, ...guichets.flatMap((g) => [g.lieu, g.email])],
     telephones: numeros.flatMap((n) => [n, international(n)]),
   };
 }

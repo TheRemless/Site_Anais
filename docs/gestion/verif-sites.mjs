@@ -192,7 +192,9 @@ ok((await bandeau(eC, "c", ["islands"])) && !(await bandeau(eC, "c", ["tours"]))
 
 console.log("== Retour arrière ==");
 await db.exec(`update bandeaux_site set cible = 'sections', sections = '{tours}' where entite_id = '${entB}'`);
-horsEtatFinal("retour arrière et rejeu de la migration 159", 5);
+horsEtatFinal("retour arrière et rejeu de la migration 159, la 330 retirée d'abord", 6);
+// La 330 (Prix du site) s'appuie sur la table des sites : son retour passe d'abord (règle des retours, du plus récent au plus ancien).
+await db.exec(fs.readFileSync(W + "retour-330-prix-du-site.sql", "utf8"));
 await db.exec(fs.readFileSync(W + "retour-159-sites.sql", "utf8"));
 ok((await un("select to_regclass('public.sites') t")).t === null, "la table sites est retirée");
 ok((await un("select count(*)::int n from pg_trigger where tgname = 'reglages_garder_site_url'")).n === 0, "le déclencheur de site_url est retiré");

@@ -221,7 +221,8 @@ test("Assistant : titre au nom du client, recherche, échange WhatsApp à gauche
 // ou Clients, Plus). WhatsApp passe dans « Plus », son badge compte dans celui de « Plus » (avant : son propre onglet, design n° 1 du 20.11.2026).
 test("barre du bas : WhatsApp dans « Plus », son badge compté sur « Plus »", () => {
   const app = source("src/gestion/js/app.mjs");
-  assert.match(app, /const ongletsMobiles = \(\) => ongletsBarre\(\{ voitArgent: voitArgent\(\) \}\)/);
+  // La barre se règle (« Personnaliser », 14.12.2026) : ses places de départ restent celles d'ongletsBarre.
+  assert.match(app, /disposerBarre\(ongletsBarre\(\{ voitArgent: voitArgent\(\) \}\)/);
   assert.doesNotMatch(app.slice(app.indexOf("const ongletsMobiles"), app.indexOf("const tousEcrans")), /whatsapp/);
   assert.match(app, /const badgePlus = tous\.filter\(\(e\) => !onglets\.includes\(e\.cle\)\)/, "le badge de Plus compte WhatsApp");
 });

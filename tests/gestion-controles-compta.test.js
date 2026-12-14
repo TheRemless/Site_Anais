@@ -564,3 +564,21 @@ test("RC-A21 : 200 déjà rattachés sans être notés, 400 arrivent sur 600 att
   assert.doesNotMatch(texte, /"commission_recue":400/);
   assert.match(texte, /"commission_recue_le":"2026-11-23"/);
 });
+
+// L'Assistant lit les services triés par identifiant, l'écran par date de création. La carte garde l'empreinte de l'Assistant et l'écran la recalcule au
+// clic : un autre ordre la faisait refuser, « cette question a changé », alors que rien n'avait bougé (14.12.2026).
+test("l'ordre de lecture ne change ni la question ni l'empreinte de sa carte : services, parts déjà là, plusieurs virements", async () => {
+  const { empreinteQuestion } = await import("../src/gestion/js/agent-argent-questions.mjs");
+  const vues = (entree) => monde(entree).map((c) => [c, c.solutions.filter((s) => s.code === "rattacher").map((s) => empreinteQuestion(c, s))]);
+  const inverse = (e) => ({ ...e, services: [...e.services].reverse(), parts: [...(e.parts || [])].reverse(), mouvements: [...e.mouvements].reverse() });
+  const trois = [["a", "2026-11-20", 300], ["b", "2026-11-21", 600], ["c", "2026-11-22", 400]].map(([id, d, m]) => svc(id, { date_service: d }, recue(m, "2026-11-22")));
+  const preuve = { services: trois, mouvements: [mvt("M1300", "2026-11-23", 1300, NOM)] };
+  assert.equal(relier(monde(preuve)[0]).mouvements[0].parts.length, 3, "le cas joué est bien celui d'un virement pour trois services");
+  assert.deepEqual(vues(inverse(preuve)), vues(preuve));
+  const vagues = [part("M2000", "autre", null, 700, "un"), part("M2000", "autre", null, 1300, "deux")];
+  const redecoupe = { services: trois, mouvements: [mvt("M2000", "2026-11-23", 2000, { statut: "rapproche", ...NOM })], parts: vagues };
+  assert.ok(relier(monde(redecoupe)[0]).mouvements[0].rouvrir, "le cas joué redécoupe bien des parts déjà là");
+  assert.deepEqual(vues(inverse(redecoupe)), vues(redecoupe));
+  const pareils = { services: ["d", "e"].map((id) => svc(id, {}, recue(500, "2026-11-22"))), mouvements: [mvt("M1", "2026-11-22", 500, NOM), mvt("M2", "2026-11-23", 500, NOM)] };
+  assert.deepEqual(vues(inverse(pareils)), vues(pareils));
+});

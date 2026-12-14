@@ -89,12 +89,12 @@ export function prochainsServices(reservations, maintenant, { heures = 2, apres 
 // Ce qu'on sait de ce qu'il faut emporter ou prévoir, tiré des données (jamais inventé) : passeport pour une destination à passeport
 // (`destinations` : reglages.destinations_passeport), check-in d'un billet de bateau,
 // frais de parc non inclus, remarques du voucher. En anglais pour Secret et Taxi, comme les vouchers.
-export function aPrevoir(r, { prestation = null, partenaire = null, trajet = null, destinations = [] } = {}) {
+export function aPrevoir(r, { prestation = null, partenaire = null, trajet = null, destinations = [], genres = [] } = {}) {
   const out = [];
   const d = (r && r.details) || {};
   const passeport = notePasseport({ de: trajet && trajet.de, vers: trajet && trajet.vers, libelle: r.libelle, partenaire, destinations });
   if (passeport) out.push(passeport);
-  else if (typeVoucher(r, prestation, partenaire, trajet) === "billet") out.push(consigneCheckinFiche(partenaire, trajet || {}, destinations));
+  else if (typeVoucher(r, prestation, partenaire, trajet, genres) === "billet") out.push(consigneCheckinFiche(partenaire, trajet || {}, destinations));
   const parc = fraisDeParc(prestation);
   const parcTexte = (parc.texte || "").replace(/\.\s*,/g, ",").replace(/\.$/, "");
   if (parc.inclus === false && parcTexte) out.push(/park fee/i.test(parcTexte) ? `${parcTexte}.` : `National park fee not included: ${parcTexte}.`);

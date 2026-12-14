@@ -1,0 +1,31 @@
+{
+  "id": "reglage-type-spa",
+  "titre": "« Ajoute un type de partenaire Spa »",
+  "origine": "lot assistant du 14.12.2026",
+  "incident": "",
+  "entreprise": "excursions",
+  "messages": [
+    "Ajoute un type de partenaire Spa"
+  ],
+  "etapes": [
+    {
+      "outil": "proposer_type_partenaire",
+      "entree": {
+        "titre": "Type Spa",
+        "action": "ajouter",
+        "type": "",
+        "nom": "Spa",
+        "route": "",
+        "raison": ""
+      },
+      "reglages": {
+        "types_partenaires": [
+          "Spa"
+        ]
+      }
+    }
+  ],
+  "modele": {
+    "genre": "reglage"
+  }
+}

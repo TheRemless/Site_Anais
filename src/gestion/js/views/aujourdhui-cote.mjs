@@ -16,6 +16,7 @@ import { mesTaches, listeTaches, formulaireTache } from "./taches.mjs";
 import { aTraiter, trierDemandes, titreDemande, numeroWhatsApp, lienWhatsAppClient, estCarnet } from "../demandes-site-calc.mjs";
 import { sectionCommissionsHier } from "./taxi-hier.mjs";
 import * as C from "../aujourdhui-calc.mjs";
+import { blocVisible, ordreBlocs } from "../ecrans-calc.mjs";
 
 // La règle de demandes-site.mjs (demandesVisibles), recopiée : importer l'écran des demandes tirerait son code (et celui des listes) dans l'accueil.
 const demandesVisibles = () => moduleActif("demandes_site") && peut("dossiers.lire");
@@ -204,9 +205,11 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
   // D5 (fiche dossier, PR 487) : une facture partie puis modifiée revient dans « À faire ». Seulement avec le droit d'écrire les documents, comme
   // « Renvoyer la facture » de la fiche ; jamais en Taxi (pas de facture). Lue dans les documents déjà en mémoire (ceux des départs proches,
   // chargés plus bas, et ceux des dossiers ouverts) : le code qui la reconnaît se charge à la demande, hors du premier écran.
+  // Coupé dans « Mes automatismes » (déjà automatique) : la fiche du dossier le dit toujours.
+  const integres = reglages().automatismes_integres || {};
   const renvoisPermis = !taxi && peut("documents.ecrire");
   const lireRenvois = async () => {
-    if (!renvoisPermis) return;
+    if (!renvoisPermis || integres.factures === false) return;
     // dossier.mjs (déjà téléchargé et chargé au repos comme écran d'avance) porte etatEnvoi et factureARenvoyer : pas de module neuf (voir plus haut).
     const { etatEnvoi, factureARenvoyer } = await import("./dossier.mjs");
     if (!vivante()) return;
@@ -216,6 +219,8 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
     dessiner();
   };
   let encaisseJour = null;
+  // « Mes automatismes » (14.12.2026) : ce que les règles de l'entreprise demandent aujourd'hui. Sans règle, rien n'est chargé.
+  let automatismes = null;
 
   // ---- Les données, tout de suite : rien n'attend le réseau ----
   const rs = liste || [];
@@ -248,6 +253,7 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
   // « Préparé pour vous » : l'Agence seulement, pour ses soldes à relancer.
   const prepare = (d, relances) => {
     if (!agence) return null;
+    if (!blocVisible("prepare")) return null;
     const lignes = C.preparePourVous({ relances });
     if (!lignes.length) return null;
     const ouvert = memoire.preparePlie === null ? ouvertParDefaut() : !memoire.preparePlie;
@@ -264,7 +270,7 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
 
   // ---- Demandes du site : la plus urgente dépliée, les autres derrière « Voir les N autres » ----
   const demandes = () => {
-    if (!demandesVisibles()) return { noeud: null, n: 0 };
+    if (!demandesVisibles() || !blocVisible("demandes")) return { noeud: null, n: 0 };
     const nouvelles = trierDemandes(aTraiter(etat.db.demandes_site || []));
     if (!nouvelles.length) return { noeud: null, n: 0 };
     const d = nouvelles[0];
@@ -335,9 +341,10 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
     const dejaRendus = new Set(d.remboursements.map((x) => x.dossierId));
     // « a_rembourser » (dossier annulé à rembourser) est déjà dans le groupe des remboursements : il n'est pas redit ici.
     const suivi = suiviDe().filter((t) => t.type !== "a_rembourser" && (voirArgent || t.type === "devis_relance" || t.type === "facture_a_renvoyer") && !(t.type === "trop_percu" && dejaRendus.has(t.resume.dossier.id)));
-    const contrats = peut("partenaires.lire") && moduleActif("partenaires") && !taxi ? contratsAEcheance(etat.db.partenaires, ajd) : [];
-    const n = groupes.reduce((s, g) => s + g.items.reduce((m, x) => m + (x.n || 1), 0), 0) + taches.length + suivi.length + contrats.length;
-    const lignes = [];
+    const contrats = integres.contrats !== false && peut("partenaires.lire") && moduleActif("partenaires") && !taxi ? contratsAEcheance(etat.db.partenaires, ajd) : [];
+    const auto = automatismes ? automatismes.rendu(dessiner) : null;
+    const n = groupes.reduce((s, g) => s + g.items.reduce((m, x) => m + (x.n || 1), 0), 0) + taches.length + suivi.length + contrats.length + (auto ? auto.n : 0);
+    const lignes = auto ? [...auto.noeuds] : [];
     for (const g of groupes) lignes.push(groupeHtml(g));
     const ligneSuivi = (t) => h("li", { class: "aj-item" }, h("a", { class: "aj-item-corps", href: `#/dossier/${t.resume.dossier.id}` }, h("span", null, nomClient(t.resume.client), " ", h("small", null, t.resume.dossier.ref)), h("small", { class: enRetard(t) || t.type === "trop_percu" ? "alerte" : "" }, phrase(t, reglages()))), gesteSuivi(t));
     // Les soldes en retard (Agence) d'abord, ensemble : « N soldes à relancer » de « Préparé pour vous » y mène.
@@ -360,8 +367,9 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
     let aDemander = false;
     if (moduleActif("commissions")) {
       const s = sectionCommissionsHier(rafraichir);
-      aDemander = !!s;
-      if (s) corps.push(h("details", { class: "aj-commissions", open: memoire.groupe === "commissions-taxi", ontoggle: (e) => { memoire.groupe = e.target.open ? "commissions-taxi" : null; } }, h("summary", null, h("h2", null, tr("Commissions à demander")), icone("chevron", 18)), s));
+      const montree = blocVisible("commissions") ? s : null;
+      aDemander = !!montree;
+      if (montree) corps.push(h("details", { class: "aj-commissions", open: memoire.groupe === "commissions-taxi", ontoggle: (e) => { memoire.groupe = e.target.open ? "commissions-taxi" : null; } }, h("summary", null, h("h2", null, tr("Commissions à demander")), icone("chevron", 18)), montree));
     }
     if (lire.erreur) corps.push(h("p", { class: "aj-note", role: "status" }, tr("Les vouchers envoyés n'ont pas pu être relus. Rechargez la page.")));
     if (!n && !lire.erreur && !memoire.formTache && !aDemander) corps.push(h("p", { class: "aj-note" }, tr("Rien à faire aujourd'hui.")));
@@ -379,7 +387,7 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
 
   // Les locations commencées et pas encore rendues : une ligne chacune, avec la date de retour sur la carte.
   const locations = () => {
-    if (!reservationsActives) return null;
+    if (!reservationsActives || !blocVisible("locations")) return null;
     const l = agenda(etat.db.reservations, ajd, ecartes, { netDe, prestationDe }).enCours;
     if (!l.length) return null;
     const noeud = h("section", { class: "aj-bloc aj-locations" }, h("div", { class: "aj-bloc-t" }, h("h2", null, tr("Locations en cours"), h("span", { class: "aj-n" }, l.length))));
@@ -392,12 +400,12 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
     if (!voirArgent || taxi) return null;
     const noeuds = [];
     // Les quinze premiers jours, le mois passé reste à boucler dans Argent (ses étapes y sont comptées).
-    if (Number(ajd.slice(8)) <= 15) noeuds.push(h("a", { class: "aj-boucler", href: "#/comptabilite" }, h("span", null, tr("Avant de boucler {mois}, voir les étapes", { mois: moisLong(ajouterJours(`${ajd.slice(0, 8)}01`, -1)) })), icone("chevron-droite", 16)));
-    if (encaisseJour && encaisseJour.n) noeuds.push(h("p", { class: "aj-encaisse-jour" }, h("span", null, tr("Encaissé aujourd'hui"), " · ", pluriel(encaisseJour.n, N_("paiement"), N_("paiements"))), h("b", null, formatSommes(encaisseJour.sommes.map((s) => ({ montant: s.montant, devise: s.devise })), reglages().devise))));
+    if (Number(ajd.slice(8)) <= 15 && blocVisible("boucler")) noeuds.push(h("a", { class: "aj-boucler", href: "#/comptabilite" }, h("span", null, tr("Avant de boucler {mois}, voir les étapes", { mois: moisLong(ajouterJours(`${ajd.slice(0, 8)}01`, -1)) })), icone("chevron-droite", 16)));
+    if (encaisseJour && encaisseJour.n && blocVisible("encaisse")) noeuds.push(h("p", { class: "aj-encaisse-jour" }, h("span", null, tr("Encaissé aujourd'hui"), " · ", pluriel(encaisseJour.n, N_("paiement"), N_("paiements"))), h("b", null, formatSommes(encaisseJour.sommes.map((s) => ({ montant: s.montant, devise: s.devise })), reglages().devise))));
     const dus = clientsQuiDoivent(rs);
     // Chez Secret et Taxi tout se paie sur place : la ligne ne paraît que s'il reste vraiment quelque chose à encaisser.
     if (agence || dus.length) noeuds.push(h("a", { class: "aj-a-encaisser", href: "#/encaisser" }, h("span", null, tr("À encaisser"), h("small", null, pluriel(dus.length, N_("dossier"), N_("dossiers")))), h("strong", null, dus.length ? formatSommes(dus.map((r) => ({ montant: r.reste, devise: r.devise })), reglages().devise) : "0")));
-    return h("div", { class: "aj-bas" }, ...noeuds);
+    return h("div", { class: "aj-bas" }, ...noeuds.filter((n) => blocVisible("aencaisser") || !n.classList.contains("aj-a-encaisser")));
   };
 
   let dernier = "";
@@ -406,14 +414,21 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
     const d = sync();
     const af = blocAFaire(d);
     const dem = demandes();
-    const p = prepare(d, agence ? af.relances : 0);
-    const pt = prepare(d, agence ? af.relances : 0);
+    const p = prepare(d, agence && blocVisible("afaire") ? af.relances : 0);
+    const pt = prepare(d, agence && blocVisible("afaire") ? af.relances : 0);
     if (prepTel) prepTel.replaceChildren(...(pt ? [pt] : []));
-    cote.replaceChildren(h("div", { class: "aj-defil" }, ...[p, dem.noeud, af.noeud, locations()].filter(Boolean)), ...[bas()].filter(Boolean));
-    const nAfaire = af.n + dem.n;
+    // Les blocs dans l'ordre choisi (ecrans-calc.mjs) ; « À faire » masqué ne compte pas dans son onglet.
+    const afaire = blocVisible("afaire");
+    const blocs = { prepare: p, demandes: dem.noeud, afaire: afaire ? af.noeud : null, locations: locations() };
+    cote.replaceChildren(h("div", { class: "aj-defil" }, ...ordreBlocs().map((b) => blocs[b]).filter(Boolean), h("p", { class: "aj-bloc" }, h("a", { class: "aj-lien", href: "#/personnaliser?s=accueil" }, tr("Personnaliser cet écran")))), ...[bas()].filter(Boolean));
+    const nAfaire = (afaire ? af.n : 0) + dem.n;
     if (nAfaire !== dernier) { dernier = nAfaire; compteurs({ afaire: nAfaire || null }); }
   }
   dessiner();
+  if ((reglages().automatismes || []).length && peut("dossiers.lire")) import("./automatismes-afaire.mjs")
+    .then((m) => m.preparerAutomatismes(liste))
+    .then((a) => { automatismes = a; dessiner(); })
+    .catch((e) => { console.error(e); toast(tr("Vos automatismes n'ont pas pu se charger. Rechargez la page."), true); });
   // ---- Ce qui demande une lecture : l'argent du jour, les vouchers modifiés, les factures à renvoyer (après l'affichage) ----
   if (voirArgent && !taxi) paiementsPeriode(`${ajd.slice(0, 7)}-01`, finDuMois(ajd)).then((ps) => { encaisseJour = C.encaisseDuJour(ps, ajd, (id) => (resumeDossier(id) || {}).devise || reglages().devise); dessiner(); }).catch(() => {});
   if (excursions && reservationsActives && peut("dossiers.lire")) {

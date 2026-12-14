@@ -1,5 +1,6 @@
 // État partagé : le magasin de données, la copie en mémoire des tables et l'entreprise active.
 // `brut` contient tout ce que la base laisse voir à la personne connectée, `db` seulement l'entreprise active.
+import { reglerEcrans } from "./ecrans-calc.mjs";
 import { moduleAllume, modulesReglables, optionPrise as optionDans } from "./modules.mjs";
 import { reglerOptionAssistant } from "./agent-calc.mjs";
 import { estTaxi } from "./taxi-calc.mjs";
@@ -330,6 +331,7 @@ function rebatir() {
   const idThai = etat.voucherDepuis || etat.entiteId;
   appliquerTextesThai(etat.voucherDepuis ? reglagesDe(etat.voucherDepuis).textes_thai : db.reglages.textes_thai, responsableEntite(idThai));
   setDevise(db.reglages.devise);
+  reglerEcrans(db.reglages.ecrans, etat.session && etat.session.id, etat.entiteId);
   // Lot L7 : les montants dans la locale de l'organisation (un seul format, calc.mjs formatNombre).
   reglerFormat(contexteDe(organisation()));
   suivreIdentite(etat.store, (organisation() || {}).id);
@@ -340,6 +342,11 @@ function rebatir() {
 
 // `naviguer: false` : l'adresse demandée est gardée (une notification qui ouvre un dossier d'une autre entreprise, « ?entite=… »).
 // `vers` : l'écran à ouvrir dans la nouvelle entreprise (le sélecteur reste sur la liste ouverte, adresseApresEntreprise).
+// Depuis un écran qui montre plusieurs entreprises : passer dans celle de la ligne, sans rien rebâtir quand on y est déjà.
+export function passerDans(id) {
+  if (id !== etat.entiteId) changerEntite(id, { naviguer: false });
+}
+
 export function changerEntite(id, { naviguer = true, vers = "#/" } = {}) {
   etat.entiteId = id;
   // Un changement d'entreprise choisi dans le bandeau quitte le voucher fait sous un autre logo.
@@ -715,6 +722,8 @@ async function supprimerBrut(table, id) {
   const avant = etat.brut[table].find((x) => x.id === id);
   await etat.store.supprimer(table, id);
   etat.brut[table] = etat.brut[table].filter((x) => x.id !== id);
+  // Comme la base (on delete cascade) : le net d'une réservation part avec elle.
+  if (table === "reservations") etat.brut.reservations_nets = (etat.brut.reservations_nets || []).filter((x) => x.reservation_id !== id);
   if ((table === "documents" || table === "paiements" || table === "reservations") && avant && avant.dossier_id) await actualiserResume(avant.dossier_id);
   if (table === "dossiers") {
     etat.brut.documents = etat.brut.documents.filter((d) => d.dossier_id !== id);

@@ -124,6 +124,17 @@ export function champsAEcrire(avant = {}, saisies = {}, defs, objet) {
 }
 const trier = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
 
+// Les valeurs à reporter sur une copie : champs actifs, valeurs encore admises. S'il manque alors un champ obligatoire, rien n'est reporté
+// (la base accepte une fiche sans aucun champ, « à compléter », pas une fiche à moitié).
+export function champsACopier(defs = [], objet, champs = {}) {
+  const sortie = {};
+  for (const d of actives(defs, objet)) {
+    const v = (champs || {})[d.cle];
+    if (champRempli(v) && !erreurValeur(d, v)) sortie[d.cle] = v;
+  }
+  return Object.keys(sortie).length && !aCompleter(defs, objet, sortie).length ? sortie : null;
+}
+
 // Contrôle d'une définition avant l'écriture, comme controler_champ_definition() : rend la liste des erreurs (vide si bonne).
 export function erreursDefinition(def, existantes = [], { creation = !def.id } = {}) {
   const e = [];

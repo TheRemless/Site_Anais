@@ -16,6 +16,8 @@ import { decisionsDe } from "./decisions-champs.mjs";
 let optionAssistant = () => true;
 export const reglerOptionAssistant = (f) => void (optionAssistant = typeof f === "function" ? f : () => true);
 export const optionAssistantPrise = () => optionAssistant() === true;
+// La zone de saisie d'une nouvelle conversation de l'Assistant, remplie depuis un autre écran : la personne complète et envoie.
+export const CLE_BROUILLON = "gestion-agent-brouillon";
 export const agentActif = (regl) => !!(regl && regl.agent_ia === true) && optionAssistantPrise();
 
 // ---- Flux ------------------------------------------------------------------------------------------------------------------------

@@ -9,6 +9,7 @@ import { STATUTS_RESERVATION, statutReservation } from "../operations-calc.mjs";
 import { nomFamille } from "../partenaires-calc.mjs";
 import { tuile, grilleTuiles, graphiqueColonnes, legende, classement, tableauTrie, blocDefinitions } from "./analyses-widgets.mjs";
 import { parApporteur } from "../apporteurs-calc.mjs";
+import { statutRenomme } from "../ecrans-calc.mjs";
 
 const SPECIAUX = [N_("Non renseigné"), N_("Sans responsable"), N_("Sans partenaire"), N_("Non précisé")];
 
@@ -24,7 +25,7 @@ export function libelleGroupe(dim, g) {
     case "saison": return moisLong(`2000-${k}-01`);
     case "tranche": return tr("{tranche} jours", { tranche: k });
     case "famille": return k === "billet" ? tr("Billets de bateau") : nomFamille(k);
-    case "statut": return tr(STATUTS_RESERVATION[statutReservation(k)]);
+    case "statut": return statutRenomme("reservation", statutReservation(k)) || tr(STATUTS_RESERVATION[statutReservation(k)]);
     case "moyen": { const m = MOYENS_DEFAUT.find((x) => x.id === k); return m ? tr(m.label) : SPECIAUX.includes(k) ? tr(k) : k; }
     case "paiement": return k === "place" ? tr("Payé sur place") : tr("Payé chez nous");
     case "nature": return tr(k);

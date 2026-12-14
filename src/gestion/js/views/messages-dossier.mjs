@@ -1,6 +1,7 @@
 // Messages aux clients depuis un dossier (refonte, lot Listes, 06.12.2026) : D21 « Relancer le solde » et D6 les modèles du bouton WhatsApp de la
 // fiche. Chargé à l'appel par messages.mjs (ouvrirRelanceSolde, ouvrirModelesWhatsApp) : le premier écran n'en porte pas le poids. Les calculs
 // (qui est en retard, quel service, quelles variables) sont dans messages-calc.mjs.
+import { coordonnees } from "../variables-agence-calc.mjs";
 import { etat, reglages, peut, resumeDossier, chargerDossier, nomClient, partenaireDe, entiteActive } from "../etat.mjs";
 import { toast, h, champ } from "../ui.mjs";
 import { messagesDefautPour } from "../defauts.mjs";
@@ -17,7 +18,7 @@ import { tr, N_ } from "../i18n.mjs";
 Object.assign(NOMS_VARIABLES, { reste: N_("montant restant"), echeance: N_("échéance du solde"), le_date: N_("date du service"), raison: N_("raison") });
 
 // Les coordonnées de l'entreprise telles que les messages les citent.
-const entrepriseDuMessage = () => ({ nom: (reglages().emetteur || {}).nom || (entiteActive() || {}).nom || "", telephone: (reglages().emetteur || {}).telephone || "" });
+const entrepriseDuMessage = () => ({ ...coordonnees(reglages()), nom: (reglages().emetteur || {}).nom || (entiteActive() || {}).nom || "", telephone: (reglages().emetteur || {}).telephone || "" });
 const clientDuDossier = (dossier) => etat.db.clients.find((c) => c.id === dossier.client_id) || {};
 // Le modèle de départ de la relance, proposé même quand les documents de l'entreprise sont en anglais (le message à l'Agence reste en français).
 const RELANCE_DEFAUT = [MESSAGE_RELANCE_SOLDE];

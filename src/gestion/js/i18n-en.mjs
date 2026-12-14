@@ -1342,7 +1342,6 @@ export const EN = {
   "Évolution": "Change",
   "Évolution %": "Change %",
   "Excursions": "Excursions",
-  "Excursions bateaux, Ferries et speedboats…": "Boat excursions, ferries and speedboats…",
   "Excursions en groupe, Minivan privé…": "Group excursions, private minivan…",
   "Excursions et transferts : facture directe, puis vouchers": "Excursions and transfers: direct invoice, then vouchers",
   "Expire le {date}": "Expires on {date}",
@@ -3259,7 +3258,6 @@ export const EN = {
   "« {nom} » a {n} service enregistré. Le supprimer retirerait l'opérateur de ce service, de son voucher et des commissions. Masquez-le plutôt : il ne sera plus proposé et ce qui existe ne change pas.": "“{nom}” has {n} booking. Deleting it would remove the operator from that booking, its voucher and the commissions. Hide it instead: it will no longer be offered and nothing that exists changes.",
   "« {nom} » a {n} services enregistrés. Le supprimer retirerait l'opérateur de ces services, de leurs vouchers et des commissions. Masquez-le plutôt : il ne sera plus proposé et ce qui existe ne change pas.": "“{nom}” has {n} bookings. Deleting it would remove the operator from those bookings, their vouchers and the commissions. Hide it instead: it will no longer be offered and nothing that exists changes.",
   "Supprimer définitivement « {nom} » ? Partent avec lui : {tarifs}, {trajets}, leurs prix nets, ses coordonnées bancaires et ses commissions. {taches} Aucun service n'est enregistré avec lui. Cette suppression ne peut pas être annulée : pour le garder sans le proposer, masquez-le.": "Delete “{nom}” for good? These go with it: {tarifs}, {trajets}, their net prices, its bank details and its commissions. {taches} No booking uses it. This cannot be undone: to keep it without offering it, hide it.",
-  "Sa tâche reste, sans partenaire.": "Its task stays, without a partner.",
   "Ses {n} tâches restent, sans partenaire.": "Its {n} tasks stay, without a partner.",
   "Monter « {libelle} »": "Move “{libelle}” up",
   "Descendre « {libelle} »": "Move “{libelle}” down",
@@ -3501,7 +3499,6 @@ export const EN = {
   "Commissions de plusieurs courses (au chauffeur)": "Commissions for several transfers (to the driver)",
   "« {cle} » (ancien usage)": "“{cle}” (former use)",
   "Aucun : seulement choisi à la main": "None: only chosen by hand",
-  "Quand l'outil propose ce message. Le même usage dans plusieurs langues : le bon est proposé selon la langue.": "When the tool suggests this message. The same use in several languages: the right one is suggested by language.",
   "Proposer ce message": "Suggest this message",
   "Décoché, ni ce message ni le modèle de départ du même usage ne sont proposés : l'usage est désactivé dans cette langue.": "Unticked, neither this message nor the starting template of the same use is suggested: the use is turned off in this language.",
   "Supprimer « {titre} » ? Le modèle de départ de cet usage sera de nouveau proposé à sa place. Pour ne plus rien proposer, décochez plutôt « Proposer ce message ».": "Delete “{titre}”? The starting template of this use will be suggested again in its place. To suggest nothing, untick “Suggest this message” instead.",
@@ -3594,7 +3591,6 @@ export const EN = {
   "Au chauffeur": "To the driver",
   "Renvoi de la facture corrigée (message)": "Resending the corrected invoice (message)",
   "Renvoi de la facture corrigée (objet de l'e-mail)": "Resending the corrected invoice (email subject)",
-  "Variables : {client} {prenom} {date} {hotel} {heure} {a_heure} {personnes} {prestation} {partenaire} {reference} {entreprise} {telephone} {lien_avis}. Message avec le voucher : {pickup} {jour} {paiement} {ENTREPRISE}, seul {pickup} donne l'heure « around » d'un ramassage partagé. Envoi d'une facture : {bonjour} {numero} {total}": "Variables: {client} {prenom} {date} {hotel} {heure} {a_heure} {personnes} {prestation} {partenaire} {reference} {entreprise} {telephone} {lien_avis}. Message with the voucher: {pickup} {jour} {paiement} {ENTREPRISE}; only {pickup} gives the \"around\" time of a shared pickup. Sending an invoice: {bonjour} {numero} {total}",
   "Prix du catalogue : votre rôle ne permet pas de le changer.": "Catalogue price: your role cannot change it.",
   "Le prix enfant du catalogue sert dès l'ajout d'un service.": "The catalogue child price applies as soon as a service is added.",
   "Vide : « prix à saisir » à chaque client. 0 : offert, la ligne s'imprime « Offert » sur la facture.": "Empty: “price to enter” for each client. 0: complimentary, the line prints “Complimentary” on the invoice.",
@@ -4784,3 +4780,30 @@ import { EN_CARTES_DECISIONS } from "./i18n-en-cartes-decisions.mjs"; for (const
 // Procédures de l'assistant (migration 310) : traductions à part, ajoutées sans remplacer une clé déjà là.
 import { EN_PROCEDURES } from "./i18n-en-procedures.mjs";
 for (const [k, v] of Object.entries(EN_PROCEDURES)) if (!(k in EN)) EN[k] = v;
+
+// Briques réglables par l’agence (types de partenaires, genres de service, choix avec recherche) : traductions à part, sans remplacer une clé déjà là.
+import { EN_BRIQUES } from "./i18n-en-briques.mjs";
+for (const [k, v] of Object.entries(EN_BRIQUES)) if (!(k in EN)) EN[k] = v;
+
+// Atelier des vouchers et messages types de l’agence : traductions à part, sans remplacer une clé déjà là.
+import { EN_ATELIER } from "./i18n-en-atelier.mjs";
+for (const [k, v] of Object.entries(EN_ATELIER)) if (!(k in EN)) EN[k] = v;
+// « Mes automatismes » (rappels écrits par l'agence) : traductions à part, sans remplacer une clé déjà là.
+import { EN_REGLES } from "./i18n-en-regles.mjs";
+for (const [k, v] of Object.entries(EN_REGLES)) if (!(k in EN)) EN[k] = v;
+// Prix par saison, paliers, âges et champs des fiches : traductions à part, sans remplacer une clé déjà là.
+import { EN_PRIX } from "./i18n-en-prix.mjs";
+for (const [k, v] of Object.entries(EN_PRIX)) if (!(k in EN)) EN[k] = v;
+// Corrections de relecture des lots documents et automatismes (14.12.2026) : traductions à part, sans remplacer une clé déjà là.
+import { EN_DOCS_CORRECTIONS } from "./i18n-en-docs-corrections.mjs";
+for (const [k, v] of Object.entries(EN_DOCS_CORRECTIONS)) if (!(k in EN)) EN[k] = v;
+// Corriger ses erreurs (déplacer, fusionner, corbeille, modifier plusieurs tarifs) : traductions à part, sans remplacer une clé déjà là.
+import { EN_ERREURS } from "./i18n-en-erreurs.mjs";
+for (const [k, v] of Object.entries(EN_ERREURS)) if (!(k in EN)) EN[k] = v;
+// Régler l'outil en parlant à l'Assistant : traductions à part, sans remplacer une clé déjà là.
+import { EN_ASSISTANT_REGLAGES } from "./i18n-en-assistant-reglages.mjs";
+for (const [k, v] of Object.entries(EN_ASSISTANT_REGLAGES)) if (!(k in EN)) EN[k] = v;
+import { EN_PRIX_SITE } from "./i18n-en-prix-site.mjs"; for (const [k, v] of Object.entries(EN_PRIX_SITE)) if (!(k in EN)) EN[k] = v; // Prix du site (migration 330)
+// « Personnaliser » (menu, Aujourd'hui, listes, formulaires, statuts) : traductions à part, sans remplacer une clé déjà là.
+import { EN_ECRANS } from "./i18n-en-ecrans.mjs";
+for (const [k, v] of Object.entries(EN_ECRANS)) if (!(k in EN)) EN[k] = v;

@@ -168,7 +168,7 @@ test("Booking confirmation : intitulés réglables et champ « Remarks » imprim
   const sans = champsBooking(base);
   assert.deepEqual(sans.map((c) => c.cle), ["NAME", "DATE", "PICK UP LOCATION", "PICK UP TIME", "DROP OFF LOCATION", "PASSENGERS", "TOTAL PRICE"], "le modèle d'Anaïs, inchangé");
   const avec = champsBooking({ ...base, remarques: " Baby seat ready " });
-  assert.deepEqual(avec[avec.length - 1], { cle: "REMARKS", valeur: "Baby seat ready" });
+  assert.deepEqual(avec[avec.length - 1], { id: "remarques", cle: "REMARKS", valeur: "Baby seat ready" });
   const t = textesVoucher({ voucher: { textes: { b_nom: "GUEST" } } });
   assert.equal(champsBooking({ ...base, t })[0].cle, "GUEST");
 });

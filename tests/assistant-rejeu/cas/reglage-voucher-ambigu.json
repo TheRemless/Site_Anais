@@ -1,0 +1,37 @@
+{
+  "id": "reglage-voucher-ambigu",
+  "titre": "« Retire la ligne Departure Time des vouchers » : quel voucher ? une question, aucune carte",
+  "origine": "lot assistant du 14.12.2026",
+  "incident": "",
+  "entreprise": "excursions",
+  "messages": [
+    "Retire la ligne Departure Time des vouchers"
+  ],
+  "etapes": [
+    {
+      "outil": "proposer_voucher",
+      "entree": {
+        "titre": "Voucher",
+        "modele": "transfert",
+        "portee": "genre",
+        "pour": "",
+        "gestes": [
+          {
+            "geste": "masquer",
+            "ligne": "Departure Time",
+            "libelle": "",
+            "texte": "",
+            "langue": "",
+            "section": "",
+            "environ": ""
+          }
+        ],
+        "raison": ""
+      },
+      "refus": "a_preciser"
+    }
+  ],
+  "modele": {
+    "genre": "reglage"
+  }
+}

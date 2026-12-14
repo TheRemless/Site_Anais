@@ -1,8 +1,9 @@
 // Les petites règles de demande-calc.mjs dont l'outil a besoin dès l'ouverture : lieu de base, prix d'un service avec ses enfants, client déjà
 // connu. À part (02.12.2026) parce que demande-calc.mjs, les sorties du site et celles du carnet pèsent plus de 100 Ko et ne servent qu'à lire une
 // demande : etat.mjs et les réservations les entraînaient tous dans le premier écran. demande-calc.mjs les réexporte : mêmes noms, même code.
-import { sansAccents, quantiteParDefaut } from "./partenaires-calc.mjs";
+import { sansAccents, quantiteParDefaut, prefixeProgramme } from "./partenaires-calc.mjs";
 import { reglerIleBase } from "./trajet-calc.mjs";
+import { tarifAu } from "./prix-calc.mjs";
 
 export const sansAcc = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
@@ -73,22 +74,34 @@ export const prixEnfantDe = (p) => {
   const v = p && p.details ? p.details.enfant : null;
   return v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null;
 };
-export function prestationEnfant(p, prestations = []) {
-  if (!["pp", "ad"].includes(p.unite)) return null;
-  const prix = prixEnfantDe(p);
-  if (prix !== null && !p.sur_place) return { ...p, unite: "ch", prix_vente: prix, enfant_de: p.id };
-  return prestationEnfantSeparee(p, prestations);
+// `quand` : { date, personnes } du service, pour les périodes et les paliers (prix-calc.mjs). Sans, le prix habituel.
+export function prestationEnfant(p, prestations = [], quand = {}) {
+  const jour = tarifAu(p, quand);
+  if (!["pp", "ad"].includes(jour.unite)) return null;
+  const prix = prixEnfantDe(jour);
+  if (prix !== null && !jour.sur_place) return { ...jour, unite: "ch", prix_vente: prix, enfant_de: p.id };
+  const separee = prestationEnfantSeparee(jour, prestations);
+  return separee ? tarifAu(separee, quand) : null;
 }
 export function prestationEnfantSeparee(p, prestations = []) {
   if (!["pp", "ad"].includes(p.unite)) return null;
   return prestations.find((q) => q.id !== p.id && q.actif !== false && q.unite === "ch" && q.partenaire_id === p.partenaire_id && q.famille === p.famille && (q.groupe || "") === (p.groupe || "") && nomCourt(q.libelle) === nomCourt(p.libelle)) || null;
 }
 
+// Supplément « par personne supplémentaire » d'une excursion : la prestation du même partenaire, du même groupe et du même nom avant la virgule
+// (« Programme B : Private Fishing & Seafood, Base 1-2 pers » et « …, Personne supplémentaire »).
+export function prestationSupplement(p, prestations = []) {
+  if (p.unite !== "grp") return null;
+  const memes = prestations.filter((q) => q.id !== p.id && q.actif !== false && q.unite === "sup" && q.partenaire_id === p.partenaire_id && q.famille === p.famille && (q.groupe || "") === (p.groupe || ""));
+  // Le même nom avant la virgule d'abord, le nom du programme (« Programme B ») seulement à défaut.
+  return memes.find((q) => nomCourt(q.libelle) === nomCourt(p.libelle)) || memes.find((q) => prefixeProgramme(q.libelle) && prefixeProgramme(q.libelle) === prefixeProgramme(p.libelle)) || null;
+}
+
 // Prix vendu d'un service d'après son tarif du catalogue et ses personnes (revue de la PR 217) : sert au « Vendu au client » figé de Mook, qui
 // ne peut pas le corriger à la main. Prestation : par jour × jours, par personne ou par adulte avec le prix enfant quand il existe (prix enfant
 // de la prestation ou prestation enfant séparée), sinon la quantité du formulaire (quantiteParDefaut). Trajet : adultes au prix adulte, enfants
 // au prix enfant, ou au prix adulte quand le trajet n'en a pas. null quand le tarif n'a pas de prix.
-export function venteDuTarif({ prestation = null, trajet = null, adultes = 0, enfants = 0, jours = null, prestations = [] } = {}) {
+export function venteDuTarif({ prestation = null, trajet = null, adultes = 0, enfants = 0, jours = null, prestations = [], date = "" } = {}) {
   const a = Math.max(0, Number(adultes) || 0);
   const e = Math.max(0, Number(enfants) || 0);
   const prix = (v) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
@@ -100,11 +113,12 @@ export function venteDuTarif({ prestation = null, trajet = null, adultes = 0, en
     return arr(a * pa + e * (pe ?? pa));
   }
   if (!prestation) return null;
-  const pv = prix(prestation.prix_vente);
+  const quand = { date, personnes: a + e || null };
+  const pv = prix(tarifAu(prestation, quand).prix_vente);
   if (pv === null) return null;
   if (prestation.unite === "day") return arr(pv * Math.max(1, Number(jours) || 1));
   if (["pp", "ad"].includes(prestation.unite) && e > 0) {
-    const enf = prestationEnfant(prestation, prestations);
+    const enf = prestationEnfant(prestation, prestations, quand);
     const pe = enf ? prix(enf.prix_vente) : null;
     if (pe !== null) return arr(a * pv + e * pe);
   }

@@ -1,21 +1,28 @@
 // Réservations auprès des partenaires : liste, formulaire, section d'un dossier, messages.
+import { coordonnees } from "../variables-agence-calc.mjs";
 import { messageRefus } from "../refus-paiement.mjs";
-import { etat, dossiersAnnules, peut, inserer, modifier, modifierProtege, supprimer, naviguer, nomClient, nomPartenaire, partenaireDe, privePartenaire, netReservation, enregistrerLie, avecNetsGroupes, chargerDossier, chargerDocumentsDe, reglages, entiteActive, modeExcursions, modeTaxi } from "../etat.mjs";
+import { etat, dossiersAnnules, netPrestation, peut, inserer, modifier, modifierProtege, supprimer, naviguer, nomClient, nomPartenaire, partenaireDe, privePartenaire, netReservation, enregistrerLie, avecNetsGroupes, chargerDossier, chargerDocumentsDe, dossierCharge, reglages, reglagesDe, entitesAccessibles, entiteActive, modeExcursions, modeTaxi } from "../etat.mjs";
 import { reservationsVides } from "../libelles-modele.mjs";
 import { blocZonesPickup } from "./pickup-zones.mjs";
-import { blocChampsPropres } from "./champs.mjs";
+import { blocChampsPropres, definitionsConnues, chargerChamps } from "./champs.mjs";
+import { TRANCHE, boutonPlus } from "./plus.mjs";
+import { actives, texteValeur, champsACopier } from "../champs-calc.mjs";
+import { genresService, genresProposes, genreDeService, champVisible, champRequis, manquantsDuGenre, texteChampsVoucher } from "../genres-service-calc.mjs";
 import { champsVoucher, champsCourts, champsLongs, ERREURS_TRAJET } from "./champs-voucher.mjs";
 import { estRetourDepart, resumeTrajet, libelleSelonTrajet } from "../trajet-calc.mjs";
 import { heureAPoser } from "../pickup-calc.mjs";
 import { h, champ, modal, confirmer, toast, num, saisie, erreurChamp, focusPremiereErreur, icone, entreeMontant } from "../ui.mjs";
 import { formatMontant, formatNombre, formatDate, aujourdhui, totaux, modeReglement, SUR_PLACE } from "../calc.mjs";
 import { MODELES_VOUCHER, SANS_VOUCHER, modeleChoisi, typeVoucherDeduit, typeTransfert, valeursFigees } from "../operations-calc.mjs";
+import { lignesRattachees } from "../fusion-partenaires-calc.mjs";
 import { SIEGES_MAX } from "../creation-voucher-calc.mjs";
 import { siegesLus, siegesTotal, siegesChoisis, detailsAvecSieges, siegesAChoisir } from "../sieges-calc.mjs";
 import { commissionDuPartenaire } from "../demarrage-calc.mjs";
 import { STATUTS_RESERVATION, statutReservation, reservationsDepuisDocument, rattachementsDepuisDocument, rolesDuService, variablesMessage, personnesTexte, dateTexte, typeVoucher, champsVoucherDe, bebesDemandes, TITRES_VOUCHER, datesDepuisReservations, descriptionService, ecartReservation, contenuSansReservation, contenuAvecSurPlace, contenuAvecReservation, contenuAvecServiceDuplique, hotelEtChambre, attenduDepuisFacture, modeParDefaut, commissionPrevue as commissionPrevue_, lieuParDefaut, notePasseport, alerteAvantVeille, dateFinService, locationEnCours, cleMessageReservation, langueClient, optionsDuService, texteOptionService } from "../operations-calc.mjs";
 import { personnesSelonDossier, personnesPourService } from "../dossier-gestes-calc.mjs";
-import { venteDuTarif } from "../demande-base.mjs";
+import { venteDuTarif, prestationEnfantSeparee } from "../demande-base.mjs";
+import { tarifAu, aDesVariantes, netAu } from "../prix-calc.mjs";
+import { agesDuTarif, texteAges, mentionDuJour, aDesPeriodes } from "../tarif-infos-calc.mjs";
 import { demanderArbitrage } from "./conflit.mjs";
 import { CONTENU_DEFAUT, messagesDefautPour } from "../defauts.mjs";
 import { vide, barreFiltres, lienDossier } from "./commun.mjs";
@@ -30,7 +37,8 @@ import { champsNetsChanges } from "../nets-reservation-calc.mjs";
 const champMontant = () => import("./champ-montant.mjs");
 import { lireMontant, erreurDatePaiement } from "../montant-calc.mjs";
 import { jourLocal } from "../contexte-org.mjs";
-import { rattacherCourseTaxi, lieeFacture, texteEcart, suivreFacture, appliquerChangements, synchroniserDatesDossier, raisonsNonAlignees } from "./suivi-facture.mjs";
+import { rattacherCourseTaxi, lieeFacture, texteEcart, suivreFacture, suitesDocuments, appliquerChangements, synchroniserDatesDossier, raisonsNonAlignees } from "./suivi-facture.mjs";
+import { valeurDesLignes, valeurSansLigne, quantiteIncertaine } from "../redatage-calc.mjs";
 export { synchroniserDatesDossier };
 import { ouvrirFeuilleDuJour } from "./feuille-jour.mjs";
 import { gestesPrestataire } from "./prestataire.mjs";
@@ -42,11 +50,17 @@ import { saisieRapideNet } from "./saisie-net.mjs";
 import { texteCorrection } from "../encaisser-calc.mjs";
 import { oublierPartiel } from "../encaisser-calc.mjs";
 import { blocOptionsReservation } from "./options-reservation.mjs";
+import { statutRenomme } from "../ecrans-calc.mjs";
+import { appliquerFormulaire } from "./ecrans-formulaires.mjs";
+import { champsFournis } from "../ecrans-formulaires-calc.mjs";
+import { extrasChoisis } from "../ecrans-listes-calc.mjs";
+import { contexteListes, cleListe, barreVues, vueSelonAdresse, quandChampsPrets, texteCourt } from "./ecrans-listes.mjs";
 
-export const pastilleReservation = (code) => h("span", { class: `statut r-${code}` }, h("span", { class: "point", "aria-hidden": "true" }), (STATUTS_RESERVATION[code] ? tr(STATUTS_RESERVATION[code]) : code));
+const nomStatutResa = (code) => statutRenomme("reservation", code) || (STATUTS_RESERVATION[code] ? tr(STATUTS_RESERVATION[code]) : code);
+export const pastilleReservation = (code) => h("span", { class: `statut r-${code}` }, h("span", { class: "point", "aria-hidden": "true" }), nomStatutResa(code));
 const dossierDe = (r) => etat.db.dossiers.find((d) => d.id === r.dossier_id) || null;
 const clientDe = (r) => { const d = dossierDe(r); return d ? etat.db.clients.find((c) => c.id === d.client_id) || null : null; };
-const entreprise = () => ({ nom: reglages().emetteur.nom || entiteActive().nom, telephone: reglages().emetteur.telephone || "", lien_avis: (reglages().emetteur.lien_avis || "").trim(), devise: reglages().devise || "" });
+const entreprise = () => ({ ...coordonnees(reglages()), nom: reglages().emetteur.nom || entiteActive().nom, telephone: reglages().emetteur.telephone || "", lien_avis: (reglages().emetteur.lien_avis || "").trim(), devise: reglages().devise || "" });
 
 // `surEnvoi` : appelée quand le message part (WhatsApp ouvert) ou est copié, par exemple pour noter que l'avis a été demandé.
 export function messageClient(r, cle = "confirmation", { surEnvoi = null } = {}) {
@@ -201,7 +215,7 @@ async function aligner(r, ecart, apres) {
   }
 }
 
-export function carteReservation(r, { avecDossier = true, apres = () => {}, ecart = null, jourEnTitre = false } = {}) {
+export function carteReservation(r, { avecDossier = true, apres = () => {}, ecart = null, jourEnTitre = false, ajouts = null } = {}) {
   const c = clientDe(r);
   const d = dossierDe(r);
   const n = voitNets() ? netReservation(r) : null;
@@ -248,7 +262,18 @@ export function carteReservation(r, { avecDossier = true, apres = () => {}, ecar
     : null;
   // Ce que la carte dit sous le service (options, note, motif d'annulation, location en cours, écart avec la facture, voucher modifié, à payer
   // avant la veille, commission) : le même dans la liste des réservations et dans la fiche du dossier.
+  // Ce que le genre du service demande et qui manque encore : écrit dès que les champs sont lus.
+  let manque = null;
+  if (r.statut !== "annule" && genresService(reglages()).length) {
+    manque = h("div", { class: "ecart-facture", role: "status", hidden: true });
+    manquantsDuService(r).then((l) => {
+      if (!l.length) return;
+      manque.textContent = tr("À compléter : {champs}.", { champs: l.map((d) => d.libelle).join(", ") });
+      manque.hidden = false;
+    }, () => {});
+  }
   const alertes = [
+    manque,
     // Les options du service (Koh Ha extension…) : leur nom, le nombre et le prix client, jamais le net.
     ...optionsDuService(r, etat.db.documents, (id) => etat.db.prestations.find((x) => x.id === id) || null).map((o) => h("span", { class: "carte-sous carte-option" }, texteOptionService(o, (n) => formatMontant(n, o.devise || reglages().devise || ""), tr("offert")))),
     r.notes ? h("span", { class: "carte-sous" }, r.notes) : null,
@@ -281,6 +306,7 @@ export function carteReservation(r, { avecDossier = true, apres = () => {}, ecar
     h("span", { class: "carte-droite" }, jourEnTitre ? null : h("strong", null, r.date_service ? formatDate(r.date_service) : tr("Date à fixer")), r.heure_pickup ? h("span", null, tr("à {heure_pickup}", { heure_pickup: r.heure_pickup })) : null),
     principal ? null : boutonMenu,
     h("span", { class: "carte-sous" }, [avecDossier && c ? nomClient(c) : "", nomPartenaire(r.partenaire_id), personnesTexte(r.personnes, langueActive()), r.lieu_pickup, resumeTrajet(r)].filter(Boolean).join(" · ")),
+    ajouts ? ajouts(r) : null,
     ...alertes,
     h(
       "span",
@@ -306,7 +332,7 @@ export function carteReservation(r, { avecDossier = true, apres = () => {}, ecar
   const du = !!vx && !annule && (!voucherEnvoye || voucherModifie);
   const boutonEnvoi = du && ecrit ? h("button", { class: "secondaire petit svc-envoyer", type: "button", onclick: () => envoyerVoucher(vx) }, voucherModifie ? (modeTaxi() ? tr("Renvoyer la confirmation de réservation") : tr("Renvoyer le voucher")) : modeTaxi() ? tr("Envoyer la confirmation de réservation") : tr("Envoyer le voucher")) : null;
   const etatVoucher = annule
-    ? h("span", { class: "svc-etat-t alerte" }, tr("Annulé"))
+    ? h("span", { class: "svc-etat-t alerte" }, statutRenomme("reservation", "annule") || tr("Annulé"))
     : !vx
       ? null
       : !r.date_service
@@ -373,6 +399,7 @@ export async function dupliquerService(r, apres) {
     if (doc.envoye_le && !(await confirmer(tr("Dupliquer « {libelle} » ajoute des lignes à un document déjà envoyé le {date} : il faudra renvoyer la nouvelle version au client.", { libelle: r.libelle, date: formatDate(doc.envoye_le) }), tr("Dupliquer")))) return;
     let nouvelle = null;
     try {
+      const reportes = r.champs && Object.keys(r.champs).length ? champsACopier(await chargerChamps(), "reservation", r.champs) : null;
       // La réservation d'abord : si le document ne suit pas, on la retire et rien ne reste facturé sans réservation.
       nouvelle = await inserer("reservations", {
         dossier_id: r.dossier_id, ligne_id: copie.ids[0], prestation_id: r.prestation_id || null, trajet_id: r.trajet_id || null, partenaire_id: r.partenaire_id || null,
@@ -382,7 +409,8 @@ export async function dupliquerService(r, apres) {
         // Un retour au point de départ dupliqué reste un retour au point de départ, avec son programme et sa durée.
         // L'origine d'un prix repris du client sans correction de Nani suit la copie (revue de la PR 307) : le contrôle ne lève jamais un net avec.
         // Les sièges enfant ou bébé suivent la copie (relecture de la PR 315).
-        details: { ...(r.details && r.details.prix_origine ? { prix_origine: r.details.prix_origine } : {}), ...detailsAvecSieges({}, siegesLus(r.details || {})), ...(copie.ids.length > 1 ? { lignes_ids: copie.ids } : {}), ...(estRetourDepart(r) ? { type_trajet: r.details.type_trajet, programme_trajet: r.details.programme_trajet || "", ...(r.details.duree_h ? { duree_h: r.details.duree_h } : {}) } : {}) },
+        details: { ...(r.details && r.details.prix_origine ? { prix_origine: r.details.prix_origine } : {}), ...detailsAvecSieges({}, siegesLus(r.details || {})), ...(copie.ids.length > 1 ? { lignes_ids: copie.ids } : {}), ...(estRetourDepart(r) ? { type_trajet: r.details.type_trajet, programme_trajet: r.details.programme_trajet || "", ...(r.details.duree_h ? { duree_h: r.details.duree_h } : {}) } : {}), ...Object.fromEntries(["genre", "champs_voucher"].filter((k) => (r.details || {})[k]).map((k) => [k, r.details[k]])) },
+        ...(reportes ? { champs: reportes } : {}),
       });
       try {
         await modifier("documents", doc.id, { contenu: copie.contenu, updated_at: new Date().toISOString() });
@@ -445,10 +473,19 @@ async function supprimerReservation(r) {
   }
   if (changements.some((x) => x.doc.type === "facture_locale")) phrases.push(tr("La facture locale est mise à jour aussi."));
   if (!(await confirmer(phrases.join(" "), tr("Supprimer"), true))) return false;
+  // Gardé pour « Annuler » : la réservation, ses nets et les factures telles qu'elles étaient.
+  const ligne = structuredClone(etat.brut.reservations.find((x) => x.id === r.id) || r);
+  const nets = structuredClone(netReservation(r));
+  const documents = [];
   try {
-    for (const { doc, suite } of changements) await modifier("documents", doc.id, { contenu: suite.contenu, updated_at: new Date().toISOString() });
+    for (const { doc, suite } of changements) {
+      const avant = structuredClone(doc.contenu);
+      const maj = await modifier("documents", doc.id, { contenu: suite.contenu, updated_at: new Date().toISOString() });
+      documents.push({ id: doc.id, avant, apres: maj.contenu });
+    }
     await supprimer("reservations", r.id);
     await synchroniserDatesDossier(r.dossier_id);
+    (await import("./annuler-suppression.mjs")).reservationSupprimee({ ligne, nets, documents, apres: () => synchroniserDatesDossier(r.dossier_id) });
     return true;
   } catch (err) {
     toast(tr("Suppression impossible : {message}", { message: messageRefus(err) }), true);
@@ -467,7 +504,7 @@ const arbitrerReservation = (r) => ({ conflits, courante, par }) =>
   demanderArbitrage({
     conflits, par, titreFiche: tr("La réservation « {libelle} »", { libelle: r.libelle || "" }),
     etiquettes: Object.fromEntries(Object.entries(ETIQUETTES_RESERVATION).map(([k, v]) => [k, tr(v)])),
-    format: (cle, v) => (cle === "partenaire_id" ? (v ? nomPartenaire(v) : tr("Sans partenaire")) : cle === "prestation_id" ? (v ? ((etat.db.prestations.find((x) => x.id === v) || {}).libelle || "") : tr("Hors catalogue")) : cle === "statut" ? tr(STATUTS_RESERVATION[statutReservation(v)]) : cle === "date_service" ? (v ? formatDate(v) : tr("Date à fixer")) : cle === "paye_sur_place" ? (v ? tr("sur place") : tr("chez nous")) : cle.startsWith("personnes.") ? (v === null || v === undefined ? "0" : String(v)) : null),
+    format: (cle, v) => (cle === "partenaire_id" ? (v ? nomPartenaire(v) : tr("Sans partenaire")) : cle === "prestation_id" ? (v ? ((etat.db.prestations.find((x) => x.id === v) || {}).libelle || "") : tr("Hors catalogue")) : cle === "statut" ? nomStatutResa(statutReservation(v)) : cle === "date_service" ? (v ? formatDate(v) : tr("Date à fixer")) : cle === "paye_sur_place" ? (v ? tr("sur place") : tr("chez nous")) : cle.startsWith("personnes.") ? (v === null || v === undefined ? "0" : String(v)) : null),
   });
 
 // `base` : la ligne telle qu'elle est en base, quand `r` arrive déjà modifiée (carte « Modification » de l'Assistant) : la fusion d'une
@@ -476,7 +513,8 @@ const arbitrerReservation = (r) => ({ conflits, courante, par }) =>
 const petitsDe = (r) => (Number(((r && r.personnes) || {}).enfants) || 0) + (Number(((r && r.personnes) || {}).bebes) || 0);
 export const siegesExiges = (base, petits) => !(base && base.id) || petits !== petitsDe(base) || siegesChoisis(siegesLus((base && base.details) || {}));
 // `avantEnregistrer()` (carte de l'Assistant, migration 133) : rend le motif d'arrêt juste avant d'écrire (carte reprise ailleurs), ou null.
-export function formulaireReservation(r, apres, { base = r, avantEnregistrer = null } = {}) {
+// `carte` : la réservation vient d'une carte de l'Assistant, aucune valeur de départ. `cachee` : envoyée sans être montrée (enregistrerReservation).
+export function formulaireReservation(r, apres, { base = r, avantEnregistrer = null, carte = false, cachee = false } = {}) {
   const nets = voitNets() && peut("dossiers.ecrire");
   const n = r.id && nets ? netReservation(r) : null;
   const p = r.personnes || {};
@@ -490,7 +528,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   const sansDepart = () => {
     const tj = etat.db.trajets.find((t) => t.id === r.trajet_id) || null;
     const pr = r.prestation_id ? etat.db.prestations.find((p) => p.id === r.prestation_id) || null : null;
-    return typeVoucher(r, pr, partenaireDe(r.partenaire_id), tj) === "transfert" && ((r.details || {}).type_transfert || typeTransfert(pr, r, tj)) === "partage";
+    return typeVoucher(r, pr, partenaireDe(r.partenaire_id), tj, genresService(reglages())) === "transfert" && ((r.details || {}).type_transfert || typeTransfert(pr, r, tj)) === "partage";
   };
   const departTrajetR = (r.trajet_id && !sansDepart() && (etat.db.trajets.find((t) => t.id === r.trajet_id) || {}).depart) || "";
   const alerteHeure = h("p", { class: "aide alerte-heure", role: "status" });
@@ -507,7 +545,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   const adultes = saisie(h("input", { id: "r-ad", value: p.adultes ?? 1 }), "entier");
   const enfants = saisie(h("input", { id: "r-enf", value: p.enfants ?? 0 }), "entier");
   const bebes = saisie(h("input", { id: "r-beb", value: p.bebes ?? 0 }), "entier");
-  const statut = h("select", { id: "r-statut" }, Object.entries(STATUTS_RESERVATION).map(([v, l]) => h("option", { value: v }, tr(l))));
+  const statut = h("select", { id: "r-statut" }, Object.keys(STATUTS_RESERVATION).map((v) => h("option", { value: v }, nomStatutResa(v))));
   statut.value = statutReservation(r.statut);
   const reference = h("input", { id: "r-ref", value: r.reference_partenaire || "", placeholder: tr("Numéro donné par le partenaire") });
   const vente = entreeMontant({ id: "r-vente", value: r.montant_vente ?? "" });
@@ -516,7 +554,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   let majCompris = () => {};
   // Les options du service (26.11.2026) : leur prix se change ici, comme celui du service ; « Vendu au client » suit.
   // Taxi : la course suit sa propre facture (suivreCourseTaxi), sans options à modifier ici.
-  const blocOptions = modeExcursions() && !modeTaxi() && (peut("finances.voir") || (Array.isArray(r.options_ajout) && r.options_ajout.length)) ? blocOptionsReservation(r, { vente, personnes: () => ({ adultes: num(adultes.value) || 0, enfants: num(enfants.value) || 0 }), devise: reglages().devise || "THB" }) : null;
+  const blocOptions = modeExcursions() && !modeTaxi() && (peut("finances.voir") || (Array.isArray(r.options_ajout) && r.options_ajout.length)) ? blocOptionsReservation(r, { vente, personnes: () => ({ adultes: num(adultes.value) || 0, enfants: num(enfants.value) || 0 }), date: () => date.value, devise: reglages().devise || "THB" }) : null;
   // Tarif du catalogue (16.11.2026) : la prestation ou le trajet d'où vient le service. Il suit le partenaire : un tarif d'un autre partenaire ne
   // reste pas attaché au service (son voucher, sa facture et sa commission seraient ceux de l'autre). Choisir un tarif reprend son nom et son prix,
   // sauf ce qu'on a tapé soi-même ici.
@@ -534,6 +572,10 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   let tarifTouche = false;
   libelle.addEventListener("input", () => (libelleSaisi = true));
   vente.addEventListener("input", () => (venteSaisie = true));
+  // Le prix d'un tarif est celui de la date du service et du groupe (périodes et paliers, prix-calc.mjs).
+  const nbDe = (c) => nb(c.value) || 0;
+  const quandSaisi = () => ({ date: date.value, personnes: nbDe(adultes) + nbDe(enfants) || null });
+  const prestationChoisie = () => (tarif.value.startsWith("p:") ? etat.db.prestations.find((x) => x.id === tarif.value.slice(2)) || null : null);
   const remplirTarifs = () => {
     const pid = partenaire.value || null;
     const avant = tarif.options.length ? tarif.value : valeurTarifInitiale;
@@ -542,7 +584,10 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     // Les frais réglés sur place par le client ne sont pas des services : ils restent des notes de la facture.
     // Une option (migration 130) n'est pas un tarif du service : elle se choisit dans « Options ».
     const liste = etat.db.prestations.filter((x) => (x.partenaire_id || null) === pid && !estPrestationOption(x) && ((!x.sur_place && x.actif !== false) || x.id === r.prestation_id)).sort((a, b) => a.libelle.localeCompare(b.libelle));
-    for (const x of liste) options.push(h("option", { value: `p:${x.id}` }, x.prix_vente === null || x.prix_vente === undefined ? x.libelle : `${x.libelle} · ${prix(x.prix_vente)}${x.unite ? ` ${libelleUnite(x.unite)}` : ""}`));
+    for (const x of liste) {
+      const p = tarifAu(x, quandSaisi()).prix_vente;
+      options.push(h("option", { value: `p:${x.id}` }, p === null || p === undefined ? x.libelle : `${x.libelle} · ${prix(p)}${x.unite ? ` ${libelleUnite(x.unite)}` : ""}`));
+    }
     tarif.replaceChildren(...options);
     tarif.value = options.some((o) => o.value === avant) ? avant : "";
   };
@@ -553,8 +598,21 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
       choisi && (choisi.prix_vente === null || choisi.prix_vente === undefined) ? tr("Ce tarif n'a pas de prix de vente : indiquez le montant vendu au client.")
       : !tarif.value && ancien && (partenaire.value || null) !== (ancien || null) ? tr("Le tarif d'avant est celui de {ancien} : choisissez un tarif de ce partenaire, ou gardez « Hors catalogue ».", { ancien: nomPartenaire(ancien) || tr("sans partenaire") })
       : !tarif.value ? tr("Service hors catalogue : son nom et son prix sont ceux saisis ici.")
-      : "";
+      // Un trajet n'a ni période ni âge à dire ici.
+      : !choisi ? ""
+      : [
+          aDesPeriodes(choisi) && !date.value ? tr("Ce tarif change avec la saison : indiquez la date du service pour son prix.") : mentionDuJour(choisi, quandSaisi()) ? tr("Prix : {mention}.", { mention: mentionDuJour(choisi, quandSaisi()) }) : "",
+          texteAges(agesDuTarif(choisi, partenaireDe(choisi.partenaire_id))) ? `${texteAges(agesDuTarif(choisi, partenaireDe(choisi.partenaire_id)))}.` : "",
+        ].filter(Boolean).join(" ");
     aideTarif.hidden = !aideTarif.textContent;
+  };
+  const poserPrixTarif = (choisi) => {
+    // Une location « par jour » se compte en jours, pas en personnes.
+    const quantite = choisi.unite === "day" ? Math.max(1, Number((r.details || {}).jours) || 1) : quantiteParDefaut(choisi.unite, { adultes: nbDe(adultes), enfants: nbDe(enfants) });
+    const p = tarifAu(choisi, quandSaisi()).prix_vente;
+    if (p === null || p === undefined) return;
+    vente.value = String(Math.round((Number(p) * quantite + (blocOptions ? blocOptions.somme() : 0)) * 100) / 100);
+    majCompris();
   };
   tarif.addEventListener("change", () => {
     tarifTouche = true;
@@ -562,9 +620,8 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     if (choisi) {
       if (!libelleSaisi) libelle.value = nomTarif(choisi);
       // Une location « par jour » se compte en jours, pas en personnes.
-      const quantite = choisi.unite === "day" ? Math.max(1, Number((r.details || {}).jours) || 1) : quantiteParDefaut(choisi.unite, { adultes: nb(adultes.value) || 0, enfants: nb(enfants.value) || 0 });
       // « Vendu au client » compte le service et ses options (relecture de la PR 359) : le nouveau tarif, plus les options gardées.
-      if ((!venteSaisie || !peut("partenaires.prix")) && choisi.prix_vente !== null && choisi.prix_vente !== undefined) (vente.value = String(Math.round((Number(choisi.prix_vente) * quantite + (blocOptions ? blocOptions.somme() : 0)) * 100) / 100)), majCompris();
+      if (!venteSaisie || !peut("partenaires.prix")) poserPrixTarif(choisi);
       proposerCommission();
     }
     if (blocOptions) blocOptions.tarif(choisi ? choisi.id : null);
@@ -633,7 +690,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   // 17.11.2026, D3). Un tarif sans prix ou un service hors catalogue se remplit toujours.
   const droitPrix = peut("partenaires.prix");
   const majVenteFigee = () => {
-    const fige = prixVenteFige({ prestation_id: tarif.value.startsWith("p:") ? tarif.value.slice(2) : null, trajet_id: tarif.value.startsWith("t:") ? tarif.value.slice(2) : null, montant_vente: vente.value.trim() === "" ? null : vente.value }, etat.db, { droitPrix });
+    const fige = prixVenteFige({ prestation_id: tarif.value.startsWith("p:") ? tarif.value.slice(2) : null, trajet_id: tarif.value.startsWith("t:") ? tarif.value.slice(2) : null, montant_vente: vente.value.trim() === "" ? null : vente.value, date_service: date.value }, etat.db, { droitPrix });
     vente.disabled = fige;
     vente.title = fige ? tr("Prix du catalogue : votre rôle ne permet pas de le changer.") : "";
   };
@@ -646,11 +703,99 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     if (!vente.disabled || liee) return;
     const prestation = tarif.value.startsWith("p:") ? etat.db.prestations.find((x) => x.id === tarif.value.slice(2)) || null : null;
     const trajet = tarif.value.startsWith("t:") ? etat.db.trajets.find((x) => x.id === tarif.value.slice(2)) || null : null;
-    const v = venteDuTarif({ prestation, trajet, adultes: nb(adultes.value) || 0, enfants: nb(enfants.value) || 0, jours: details().jours, prestations: etat.db.prestations });
+    const v = venteDuTarif({ prestation, trajet, adultes: nb(adultes.value) || 0, enfants: nb(enfants.value) || 0, jours: details().jours, prestations: etat.db.prestations, date: date.value });
     if (v !== null) (vente.value = String(v)), majCompris();
   };
   for (const x of [adultes, enfants]) x.addEventListener("input", venteSelonPersonnes);
   tarif.addEventListener("change", venteSelonPersonnes);
+  // Une date ou un groupe qui changent de période ou de palier. Une nouvelle réservation suit tant que « Vendu au client » est resté le prix
+  // du catalogue ; un montant convenu ou tapé, et une réservation déjà enregistrée, ne changent jamais tout seuls : on le propose.
+  const avisPrix = h("div", { class: "bandeau-info avis-prix", role: "status", hidden: true });
+  const sommeOptions = () => (blocOptions ? blocOptions.somme() : 0);
+  const rond = (v) => (v === null || v === undefined ? null : Math.round((v + sommeOptions()) * 100) / 100);
+  // Ce que vaut le service au catalogue : d'après les lignes de sa facture (quantités, supplément, véhicules), sinon d'après le tarif. null
+  // quand on ne sait pas : rien n'est proposé.
+  const lignesDuTarif = !!(r.id && (r.ligne_id || ((r.details || {}).lignes_ids || []).length));
+  if (lignesDuTarif && peut("finances.voir") && !dossierCharge(r.dossier_id)) chargerDossier(r.dossier_id).catch(() => {});
+  const valeurCatalogue = (choisi, e) => {
+    const quand = { date: e.date, personnes: e.adultes + e.enfants || null };
+    const catalogue = { prestations: etat.db.prestations, netDe: netPrestation };
+    if (lignesDuTarif && (r.prestation_id || null) === choisi.id) {
+      const ids = new Set([r.ligne_id, ...((r.details || {}).lignes_ids || [])].filter(Boolean));
+      const docs = etat.db.documents.filter((x) => x.dossier_id === r.dossier_id && ((x.contenu || {}).lignes || []).some((l) => ids.has(l.id)));
+      const doc = docs.find((x) => x.type !== "devis") || docs[0];
+      if (!doc) return null;
+      const apres = { date_service: e.date || null, personnes: { ...p, adultes: e.adultes, enfants: e.enfants } };
+      const s = suitesDocuments([doc], r, { avant: { date_service: r.date_service, personnes: p }, apres });
+      const contenu = s.changements.length ? s.changements[0].suite : doc.contenu;
+      // La facture ne sait pas suivre ce nombre de personnes : la quantité est inconnue.
+      const ecart = ecartReservation({ ...r, ...apres }, { contenu });
+      if (ecart && ecart.champs.some((x) => x.cle === "personnes")) return null;
+      const lignes = contenu.lignes.filter((l) => new Set([...ids, ...s.ajoutees]).has(l.id));
+      return rond(valeurDesLignes(lignes, quand, catalogue));
+    }
+    const jours = (r.details || {}).jours;
+    if (r.id && quantiteIncertaine(choisi, jours)) {
+      const ouverture = valeurSansLigne(choisi, { date: r.date_service || "", adultes: Number(p.adultes) || 0, enfants: Number(p.enfants) || 0, jours }, etat.db.prestations);
+      if (ouverture === null || rond(ouverture) !== Math.round((Number(r.montant_vente) || 0) * 100) / 100) return null;
+    }
+    return rond(valeurSansLigne(choisi, { ...e, jours }, etat.db.prestations));
+  };
+  // Les deux façons dont le champ se remplit d'après le tarif : au choix du tarif (prix × quantité) et selon les personnes (prix enfant compris).
+  const auCatalogue = (choisi, e) => {
+    const unite = tarifAu(choisi, { date: e.date, personnes: e.adultes + e.enfants || null }).prix_vente;
+    const quantite = choisi.unite === "day" ? Math.max(1, Number((r.details || {}).jours) || 1) : quantiteParDefaut(choisi.unite, e);
+    const complet = venteDuTarif({ prestation: choisi, adultes: e.adultes, enfants: e.enfants, jours: (r.details || {}).jours, prestations: etat.db.prestations, date: e.date });
+    return { simple: rond(unite === null || unite === undefined ? null : Number(unite) * quantite), complet: rond(complet) };
+  };
+  const etatSaisi = () => ({ date: date.value, adultes: nb(adultes.value) || 0, enfants: nb(enfants.value) || 0 });
+  let etatVu = { date: r.date_service || "", adultes: Number(p.adultes ?? 1) || 0, enfants: Number(p.enfants) || 0 };
+  tarif.addEventListener("change", () => ((etatVu = etatSaisi()), (avisPrix.hidden = true)));
+  const suivrePeriode = () => {
+    const choisi = prestationChoisie();
+    remplirTarifs();
+    majAideTarif();
+    avisPrix.hidden = true;
+    const avantEtat = etatVu;
+    etatVu = etatSaisi();
+    // Le prix enfant peut venir d'un tarif à part, qui a ses propres périodes.
+    if (!choisi || !(aDesVariantes(choisi) || aDesVariantes(prestationEnfantSeparee(choisi, etat.db.prestations)))) return;
+    // Prix figé : `venteSelonPersonnes` le calcule déjà ; la date d'une nouvelle réservation le recalcule aussi.
+    if (vente.disabled) {
+      if (!r.id) venteSelonPersonnes();
+      if (!r.id || !peut("finances.voir")) return proposerCommission();
+    }
+    if (!peut("finances.voir")) return;
+    const avant = auCatalogue(choisi, avantEtat);
+    const maintenant = auCatalogue(choisi, etatVu);
+    const lu = argent(vente.value);
+    if (!r.id && !vente.disabled) {
+      const suivi = lu === null || lu === avant.simple ? maintenant.simple : lu === avant.complet ? maintenant.complet : null;
+      if (suivi !== null) return (vente.value = String(suivi)), majCompris(), proposerCommission();
+    }
+    const total = valeurCatalogue(choisi, etatVu);
+    // Le même prix qu'à l'ouverture (même période, même palier) : rien à dire.
+    const ouverture = (r.prestation_id || null) === choisi.id ? valeurCatalogue(choisi, { date: r.date_service || "", adultes: Number(p.adultes) || 0, enfants: Number(p.enfants) || 0 }) : null;
+    if (total === null || total === lu || (r.id && ouverture === total)) return;
+    const mention = mentionDuJour(choisi, quandSaisi());
+    // Le net de la période, pour qui le voit : la marge se juge sur les deux.
+    const ligneNet = nets && !modeTaxi() ? netAu(choisi, netPrestation(choisi), quandSaisi()) : null;
+    avisPrix.replaceChildren(
+      h("p", null, mention ? tr("Au catalogue, ce service vaut maintenant {montant} ({mention}). Le montant vendu ne change pas tout seul.", { montant: prix(total), mention }) : tr("Au catalogue, ce service vaut maintenant {montant}, au prix habituel. Le montant vendu ne change pas tout seul.", { montant: prix(total) })),
+      ligneNet && ligneNet.net !== null && ligneNet.net !== undefined ? h("p", { class: "aide" }, tr("Net au catalogue à cette date : {montant} {unite}.", { montant: prix(ligneNet.net), unite: libelleUnite(choisi.unite) })) : "",
+      vente.disabled ? h("p", { class: "aide" }, tr("Prix du catalogue : votre rôle ne permet pas de le changer.")) : h("button", { class: "secondaire", type: "button", onclick: () => {
+        vente.value = String(total);
+        vente.dispatchEvent(new Event("input", { bubbles: true }));
+        majCompris();
+        proposerCommission();
+        avisPrix.hidden = true;
+      } }, tr("Vendre à {montant}", { montant: prix(total) }))
+    );
+    avisPrix.hidden = false;
+  };
+  // Les options proposées suivent d'abord : « Vendu au client » les compte dans le calcul qui suit.
+  date.addEventListener("change", () => (blocOptions && blocOptions.redater(), majVenteFigee(), suivrePeriode()));
+  for (const x of [adultes, enfants]) x.addEventListener("input", suivrePeriode);
   const champTarif = champ(tr("Tarif du catalogue"), tarif);
   champTarif.append(aideTarif);
   for (const x of [vente, adultes, enfants, netPrevu]) x.addEventListener("input", proposerCommission);
@@ -659,8 +804,26 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   majCommission();
   proposerCommission();
   const notes = h("textarea", { id: "r-notes", rows: 2 });
+  // Genre de service de l'agence : il suit le tarif choisi, sauf choix fait à la main, et dit quels champs demander.
+  const genres = genresService(reglages());
+  const rattaches = genresRattaches(genres);
+  const genreInitial = genreDeService(genres, r, prestationActuelle);
+  const selGenre = h("select", { id: "r-genre" }, h("option", { value: "" }, tr("Aucun genre particulier")), genresProposes(genres).map((g) => h("option", { value: g.cle }, g.nom)));
+  selGenre.value = genreInitial ? genreInitial.cle : "";
+  const genreChoisi = () => genres.find((g) => g.cle === selGenre.value) || null;
+  const duTarifChoisi = () => genreDeService(genres, null, etat.db.prestations.find((x) => x.id === (tarif.value.startsWith("p:") ? tarif.value.slice(2) : null)));
+  let genreTouche = !!((r.details || {}).genre) && (r.details || {}).genre !== (((prestationActuelle || {}).details) || {}).genre;
   // Champs de l'agence (migration 187) : avant les notes internes, seulement si l'organisation en a.
-  const propresR = blocChampsPropres("reservation", r, { ancre: notes });
+  const propresR = blocChampsPropres("reservation", r, { ancre: notes, visible: (d, v) => champVisible(d, rattaches, genreChoisi(), v), requis: (d) => champRequis(d, genreChoisi()) });
+  selGenre.addEventListener("change", () => ((genreTouche = true), propresR.actualiser()));
+  const suivreTarif = () => {
+    if (genreTouche) return;
+    selGenre.value = (duTarifChoisi() || {}).cle || "";
+    propresR.actualiser();
+  };
+  tarif.addEventListener("change", suivreTarif);
+  // Changer de partenaire refait la liste des tarifs sans événement : le genre suit après.
+  partenaire.addEventListener("change", () => queueMicrotask(suivreTarif));
   notes.value = r.notes || "";
   // Ce qui figure sur le voucher et que la réservation seule ne dit pas.
   const dt = r.details || {};
@@ -689,16 +852,17 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   if (blocOptions) partenaire.addEventListener("change", () => blocOptions.partenaire(partenaire.value || null));
   // Une option par personne suit le nombre de personnes (sauf une quantité tapée dans le bloc).
   // Sur `change` : effacer « Adultes » pour retaper ne fait pas passer par un « 1 » intermédiaire.
-  if (blocOptions) for (const x of [adultes, enfants]) x.addEventListener("change", () => blocOptions.personnes());
+  if (blocOptions) for (const x of [adultes, enfants]) x.addEventListener("change", () => (blocOptions.personnes(), blocOptions.redater()));
   lieu.addEventListener("change", () => zonesPickup.rafraichir());
   const zoneGardee = () => (zonesPickup.valeur() ? { pickup_zone: zonesPickup.valeur() } : {});
   // Le bloc Voucher ne montre que les champs du modèle de cette prestation.
   const prestation = r.prestation_id ? etat.db.prestations.find((p) => p.id === r.prestation_id) || null : null;
   const trajetR = r.trajet_id ? etat.db.trajets.find((t) => t.id === r.trajet_id) || null : null;
-  const type = typeVoucher(r, prestation, partenaireDe(r.partenaire_id), trajetR);
+  const genresModele = genresService(reglages());
+  const type = typeVoucher(r, prestation, partenaireDe(r.partenaire_id), trajetR, genresModele);
   // Modèle de voucher (audit n° 22 et 23) : choisi ici, sinon celui figé au premier envoi, sinon la déduction d'après la prestation et le libellé.
   const figees = valeursFigees(r);
-  const modeleAuto = (figees && figees.modele) || typeVoucherDeduit(r, prestation, partenaireDe(r.partenaire_id), trajetR);
+  const modeleAuto = (figees && figees.modele) || typeVoucherDeduit(r, prestation, partenaireDe(r.partenaire_id), trajetR, genresModele);
   const modele = h("select", { id: "r-modele" }, h("option", { value: "" }, modeleAuto ? tr("Automatique : {modele}", { modele: TITRES_VOUCHER[modeleAuto] }) : tr("Automatique : pas de voucher")), MODELES_VOUCHER.map((m) => h("option", { value: m }, TITRES_VOUCHER[m])), h("option", { value: SANS_VOUCHER }, tr("Pas de voucher")));
   modele.value = modeleChoisi(r);
   const details = () => {
@@ -742,7 +906,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     const memeService = (partenaire.value || null) === (r.partenaire_id || null) && pid === (r.prestation_id || null) && tid === (r.trajet_id || null);
     const p2 = pid ? etat.db.prestations.find((x) => x.id === pid) || null : null;
     const t2 = tid ? etat.db.trajets.find((x) => x.id === tid) || null : null;
-    const nouveau = typeVoucherDeduit({ ...r, prestation_id: pid, trajet_id: tid, libelle: libelle.value }, p2, partenaireDe(partenaire.value || null), t2) || null;
+    const nouveau = typeVoucherDeduit({ ...r, prestation_id: pid, trajet_id: tid, libelle: libelle.value }, p2, partenaireDe(partenaire.value || null), t2, genresModele) || null;
     // Le modèle d'avant devient un choix explicite : il ne suivra plus la déduction d'après le nouveau partenaire.
     if (!memeService && modele.value === "") {
       modele.value = modeleAvant || SANS_VOUCHER;
@@ -839,6 +1003,21 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
         const tarifChange = tarifTouche && ((tarifPrestation || null) !== (r.prestation_id || null) || (tarifTrajet || null) !== (r.trajet_id || null));
         const valeurs = { ...(tarifChange ? { prestation_id: tarifPrestation, trajet_id: tarifTrajet } : {}), libelle: libelle.value.trim(), partenaire_id: partenaire.value || null, date_service: date.value || null, heure_pickup: heure.value, lieu_pickup: lieu.value.trim(), personnes: { adultes: nb(adultes.value) || 0, enfants: nb(enfants.value) || 0, bebes: nb(bebes.value) || 0 }, statut: statut.value, reference_partenaire: reference.value.trim(), montant_vente: argent(vente.value), paye_sur_place: estSurPlace(), notes: notes.value.trim(), details: details() };
         Object.assign(valeurs, propresR.valeurs());
+        // Le genre choisi et ce que ses champs impriment vont dans la réservation : le voucher se dessine sans relire les champs.
+        const defsGenre = definitionsConnues();
+        const detailsGenre = { ...(valeurs.details || r.details || {}) };
+        if (genres.length) {
+          const duTarif = (duTarifChoisi() || {}).cle || "";
+          if (selGenre.value === duTarif) delete detailsGenre.genre;
+          else detailsGenre.genre = selGenre.value || "aucun";
+        }
+        if (defsGenre) {
+          const fr = langueClient(reglages()) !== "en";
+          const texte = texteChampsVoucher(actives(defsGenre, "reservation"), rattaches, genreChoisi(), valeurs.champs || r.champs || {}, (d, v) => texteValeur(d, v, { oui: fr ? "Oui" : "Yes", non: fr ? "Non" : "No", date: formatDate }));
+          if (texte) detailsGenre.champs_voucher = texte;
+          else delete detailsGenre.champs_voucher;
+        }
+        valeurs.details = detailsGenre;
         // Annuler le service passe par SA fenêtre (une seule pour tout le dossier) : le reste du formulaire s'enregistre d'abord, le statut ne change pas ici.
         const veutAnnuler = !!r.id && statutReservation(valeurs.statut) === "annule" && statutReservation(base.statut) !== "annule";
         if (veutAnnuler) valeurs.statut = base.statut;
@@ -906,12 +1085,13 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     },
     champ(tr("Prestation"), libelle),
     // La référence s'imprime sur le voucher de Secret (« Operator ref. » dans Remarks, audit n° 61) ; Taxi ne l'imprime pas.
-    h("div", { class: "grille-form" }, champ(tr("Partenaire"), partenaire), champTarif, champ(tr("Statut"), statut), champ(tr("Référence du partenaire"), reference, modeExcursions() && !modeTaxi() ? tr("Imprimée sur le voucher, dans Remarks (« Operator ref. »).") : null)),
+    h("div", { class: "grille-form" }, champ(tr("Partenaire"), partenaire), champTarif, genresProposes(genres).length ? champ(tr("Genre de service"), selGenre) : null, champ(tr("Statut"), statut), champ(tr("Référence du partenaire"), reference, modeExcursions() && !modeTaxi() ? tr("Imprimée sur le voucher, dans Remarks (« Operator ref. »).") : null)),
     h("div", { class: "grille-form compacte" }, champ(type === "location" ? tr("Date de départ") : tr("Date du service"), date), avecAlerte(champ(type === "location" ? tr("Heure de départ") : tr("Heure de pickup"), heure), alerteHeure), champ(type === "location" ? tr("Lieu de départ ou de livraison") : tr("Lieu de pickup"), lieu)),
     zonesPickup.noeud,
     blocRetour,
     // Une location se compte en jours : ni adultes ni enfants à demander (les nombres déjà saisis sont conservés). Les bébés se demandent sur les billets de bateau, et partout dès qu'un bébé est noté.
     h("div", { class: "grille-form compacte" }, type === "location" ? null : champ(tr("Adultes"), adultes), type === "location" ? null : champ(tr("Enfants"), enfants), bebesDemandes(type, { trajet: !!r.trajet_id, bebes: p.bebes }) ? champ(tr("Bébés"), bebes) : null, peut("finances.voir") ? champ(tr("Vendu au client"), vente) : null),
+    avisPrix,
     blocOptions ? blocOptions.noeud : null,
     h("div", { class: "champ champ-mode" }, h("span", { class: "etiquette" }, tr("Règlement")), surPlace, h("p", { class: "aide" }, tr("« Sur place » : le client paie le prestataire, qui reverse une commission. Rien à verser au prestataire ni à encaisser."))),
     nets ? blocNets : null,
@@ -926,6 +1106,8 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     const majs = [vente, netPrevu, commissionPrevue, commissionRecue].map((x) => montrerCompris(x, () => reglages().devise, lireMontant));
     majCompris = () => majs.forEach((f) => f());
   });
+  // Les réglages de l'agence sur ce formulaire (« Personnaliser »).
+  appliquerFormulaire("reservation", formulaire, { nouveau: !r.id, fournis: champsFournis("reservation", r), defauts: !carte, exiger: !cachee, lien: !cachee });
   return formulaire;
 }
 
@@ -961,7 +1143,7 @@ export async function creerReservations(doc, { silencieux = false, personnesDuDo
     }
   }
   const existantes = etat.db.reservations.filter((r) => r.dossier_id === doc.dossier_id);
-  const nouvelles = reservationsDepuisDocument(doc, { existantes, venteEtrangere: !!doc.contenu.devise && doc.contenu.devise !== reglages().devise, regleDe: regleCommissionDe, prestationDe: (id) => etat.db.prestations.find((p) => p.id === id) || null });
+  const nouvelles = reservationsDepuisDocument({ ...doc, contenu: { ...doc.contenu, lignes: lignesRattachees(doc.contenu.lignes, etat.db) } }, { existantes, venteEtrangere: !!doc.contenu.devise && doc.contenu.devise !== reglages().devise, regleDe: regleCommissionDe, prestationDe: (id) => etat.db.prestations.find((p) => p.id === id) || null });
   const dossier = etat.db.dossiers.find((d) => d.id === doc.dossier_id);
   const clientDuDossier = (dossier && etat.db.clients.find((c) => c.id === dossier.client_id)) || {};
   if (!nouvelles.length) {
@@ -993,6 +1175,29 @@ export async function creerReservations(doc, { silencieux = false, personnesDuDo
 
 
 // Ajouter des services à un dossier existant : les lignes vont dans la facture (créée si besoin), puis chacune a sa réservation.
+// Les champs de l'agence sont communs à toutes ses entreprises, les genres non : un champ coché dans le genre d'UNE entreprise (« Taille des
+// palmes » pour la plongée) n'est pas demandé à toutes les réservations des autres.
+const genresRattaches = (genres) => [...genres, ...entitesAccessibles().filter((e) => e.id !== etat.entiteId).flatMap((e) => genresService(reglagesDe(e.id)))];
+
+// Les informations de genre encore vides d'un service (champs obligatoires de l'agence), ou [].
+export async function manquantsDuService(r) {
+  const genres = genresService(reglages());
+  const defs = await chargerChamps();
+  const genre = genreDeService(genres, r, etat.db.prestations.find((x) => x.id === r.prestation_id));
+  return manquantsDuGenre(actives(defs, "reservation"), genresRattaches(genres), genre, r.champs || {});
+}
+
+// Après un ajout : la fiche de chaque service neuf à qui il manque une information de son genre s'ouvre, l'une après l'autre.
+async function demanderInformations(ids, apres) {
+  for (const id of ids) {
+    const r = etat.db.reservations.find((x) => x.id === id);
+    if (!r || !genreDeService(genresService(reglages()), r, etat.db.prestations.find((x) => x.id === r.prestation_id)) || !(await manquantsDuService(r)).length) continue;
+    await new Promise((fini) => {
+      const fermer = modal(tr("Informations pour « {libelle} »", { libelle: r.libelle }), formulaireReservation(r, () => (fermer(), apres())), { brouillon: `reservation:${r.id}`, ferme: fini });
+    });
+  }
+}
+
 export async function ajouterServices(d, doc, apres) {
   const regl = reglages();
   const langue = langueClient(regl) === "en" ? "en" : "";
@@ -1012,8 +1217,11 @@ export async function ajouterServices(d, doc, apres) {
       const partenaires = [...new Set(contenu.lignes.map((l) => nomPartenaire(l.partenaire_id)).filter(Boolean))];
       if (partenaires.length) contenu.prestataire = partenaires.join(", ");
       const maj = await modifier("documents", cible.id, { contenu, updated_at: new Date().toISOString() });
+      const avant = new Set(etat.db.reservations.map((r) => r.id));
       await creerReservations(maj, { personnesDuDossier: true });
       apres();
+      // Sans attendre : l'ajout suivant ne dépend pas de ces réponses.
+      demanderInformations(etat.db.reservations.filter((r) => !avant.has(r.id) && r.dossier_id === d.id).map((r) => r.id), apres);
     } catch (err) {
       toast(tr("Ajout impossible : {message}", { message: err.message }), true);
     }
@@ -1069,6 +1277,7 @@ function menuEntete() {
 }
 
 export function vueReservations() {
+  vueSelonAdresse("reservations");
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   // Le jour de l'organisation, pas celui de l'appareil : « À venir » compte comme la fiche du partenaire, même consulté depuis la Suisse.
   const ajd = jourLocal();
@@ -1077,25 +1286,42 @@ export function vueReservations() {
   // client n'a rien à faire dans une adresse. Arrivé par le menu, l'écran repart vide ; une autre entreprise ne la reprend pas.
   const memo = (history.state || {}).rechercheReservations;
   const filtre = { periode: params.get("periode") || "avenir", statut: params.get("statut") || "", partenaire: params.get("partenaire") || "", q: memo && memo.entite === etat.entiteId ? memo.q : "" };
+  // Journées dessinées : au retour d'une fiche, la liste est aussi longue qu'avant.
+  let limite = (memo && memo.entite === etat.entiteId && memo.limite) || TRANCHE;
   const barre = barreFiltres({
     recherche: { valeur: filtre.q, placeholder: tr("Client, prestation, hôtel, référence"), libelle: tr("Rechercher") },
     puces: { options: [{ valeur: "avenir", libelle: tr("À venir et sans date") }, { valeur: "passees", libelle: tr("Passées") }, { valeur: "toutes", libelle: tr("Toutes") }], valeur: filtre.periode, libelle: tr("Période") },
     filtres: [
-      { cle: "statut", libelle: tr("Statut"), type: "select", neutre: "", valeur: filtre.statut, options: [{ valeur: "", libelle: tr("Tous les statuts") }, ...Object.entries(STATUTS_RESERVATION).map(([v, l]) => ({ valeur: v, libelle: tr(l) }))] },
+      { cle: "statut", libelle: tr("Statut"), type: "select", neutre: "", valeur: filtre.statut, options: [{ valeur: "", libelle: tr("Tous les statuts") }, ...Object.keys(STATUTS_RESERVATION).map((v) => ({ valeur: v, libelle: nomStatutResa(v) }))] },
       { cle: "partenaire", libelle: tr("Partenaire"), type: "select", neutre: "", valeur: filtre.partenaire, options: [{ valeur: "", libelle: tr("Tous les partenaires") }, ...etat.db.partenaires.filter((p) => etat.db.reservations.some((r) => r.partenaire_id === p.id)).sort((a, b) => a.nom.localeCompare(b.nom)).map((p) => ({ valeur: p.id, libelle: p.nom }))] },
     ],
     onchange: (v) => {
       Object.assign(filtre, { periode: v.puces, statut: v.statut, partenaire: v.partenaire, q: v.recherche });
+      limite = TRANCHE;
       dessiner();
     },
   });
   const corps = h("div");
   const rafraichir = () => naviguer(location.hash);
+  // Les lignes ajoutées dans « Personnaliser » sous chaque service (zone, référence, champs de l'agence…).
+  const ajouts = (r) => {
+    const textes = extrasChoisis(cleListe(), "reservations", contexteListes()).map((c) => texteCourt(c, r)).filter(Boolean);
+    return textes.length ? h("span", { class: "carte-sous" }, textes.join(" · ")) : null;
+  };
+  const barreV = barreVues({
+    liste: "reservations",
+    filtres: () => ({ periode: filtre.periode, statut: filtre.statut, partenaire: filtre.partenaire, q: filtre.q }),
+    appliquer: (v) => {
+      const f = (v && v.filtres) || {};
+      barre.definir({ recherche: f.q || "", puces: f.periode || "avenir", statut: f.statut || "", partenaire: f.partenaire || "" });
+    },
+    apres: () => dessiner(),
+  });
   const sans = (s) => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   function dessiner() {
     const p = new URLSearchParams();
     for (const [k, v] of [["periode", filtre.periode], ["statut", filtre.statut], ["partenaire", filtre.partenaire]]) if (v && !(k === "periode" && v === "avenir")) p.set(k, v);
-    history.replaceState({ ...(history.state || {}), rechercheReservations: { entite: etat.entiteId, q: filtre.q } }, "", `#/reservations${p.toString() ? `?${p}` : ""}`);
+    history.replaceState({ ...(history.state || {}), rechercheReservations: { entite: etat.entiteId, q: filtre.q, limite } }, "", `#/reservations${p.toString() ? `?${p}` : ""}`);
     const mots = sans(filtre.q).split(/\s+/).filter(Boolean);
     // Une réservation d'un dossier annulé s'affiche comme annulée, même si on ne l'a pas encore marquée.
     const annules = dossiersAnnules();
@@ -1109,15 +1335,23 @@ export function vueReservations() {
     corps.replaceChildren();
     if (!rs.length) return corps.append(vide(tr("Aucune réservation ne correspond"), etat.db.reservations.length ? tr("Changez la période, le statut ou le partenaire.") : tr(reservationsVides(reglages()).liste)));
     const jours = [...new Set(rs.map((r) => r.date_service || ""))];
+    const parJour = new Map(jours.map((j) => [j, []]));
+    for (const r of rs) parJour.get(r.date_service || "").push(r);
+    // Une journée ne se coupe jamais : on s'arrête à la première qui dépasse la tranche.
+    let dessinees = 0;
+    const vus = jours.filter((j) => dessinees < limite && ((dessinees += parJour.get(j).length), true));
     // Une seule lecture pour toute la liste : les listes de chaque jour attendent la même.
-    chargerDocumentsDe(rs).catch(() => {});
-    for (const jour of jours) {
-      const du = rs.filter((r) => (r.date_service || "") === jour);
+    chargerDocumentsDe(rs.slice(0, dessinees)).catch(() => {});
+    for (const jour of vus) {
+      const du = parJour.get(jour);
       const titre = jour === "" ? tr("Sans date") : jour === ajd ? tr("Aujourd'hui, {dateTexte}", { dateTexte: dateTexte(jour) }) : jour === ajouter(ajd, 1) ? tr("Demain, {dateTexte}", { dateTexte: dateTexte(jour) }) : dateTexte(jour);
-      corps.append(h("section", { class: "jour" }, h("h2", { class: "jour-titre" }, titre, h("span", { class: "tag" }, du.length)), listeReservations(du, { apres: rafraichir, jourEnTitre: true })));
+      corps.append(h("section", { class: "jour" }, h("h2", { class: "jour-titre" }, titre, h("span", { class: "tag" }, du.length)), listeReservations(du, { apres: rafraichir, jourEnTitre: true, ajouts })));
     }
+    const suite = boutonPlus(rs.length - dessinees, () => ((limite += TRANCHE), dessiner()));
+    if (suite) corps.append(suite);
   }
   dessiner();
+  quandChampsPrets("reservations", () => corps.isConnected && dessiner());
   return h(
     "div",
     { "data-titre": tr("Réservations") },
@@ -1131,6 +1365,7 @@ export function vueReservations() {
       )
     ),
     barre.noeud,
+    barreV.noeud,
     corps
   );
 }

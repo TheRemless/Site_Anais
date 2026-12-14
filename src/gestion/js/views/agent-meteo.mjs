@@ -3,6 +3,7 @@
 // Rien n'est écrit par cette carte, rien ne part tout seul : chaque message s'ouvre dans WhatsApp (ou se copie) au geste de la personne, comme dans le
 // Point du soir. Aucun message au prestataire. Les clients et les services se relisent dans les fiches de l'écran : la fonction ne donne que la liste.
 // Les mêmes protections que le Point du soir : un numéro sans indicatif n'est jamais deviné, un message qui cite un prestataire ne part pas.
+import { coordonnees } from "../variables-agence-calc.mjs";
 import { entitesAccessibles } from "../etat.mjs";
 import { contexteEntreprise } from "../contexte-entreprise.mjs";
 import { h, icone, toast } from "../ui.mjs";
@@ -85,7 +86,7 @@ export function messageDe(x, c, cx = contexteEntreprise(c.donnees.entite_id)) {
   const regl = cx.reglages();
   const e = cx.entite() || {};
   const nom = (regl.emetteur || {}).nom || e.nom || "";
-  const vars = variablesMessage({ reservation: x.reservations[0], client: x.client, dossier: x.dossier, entreprise: { nom, devise: regl.devise || "" }, langue });
+  const vars = variablesMessage({ reservation: x.reservations[0], client: x.client, dossier: x.dossier, entreprise: { ...coordonnees(regl), nom, devise: regl.devise || "" }, langue });
   // Deux services le même jour : le message les nomme tous les deux.
   if (x.reservations.length > 1) vars.prestation = x.reservations.map((r) => variablesMessage({ reservation: r, client: x.client, dossier: x.dossier, langue }).prestation).join(" + ");
   const texte = remplirGabarit(choisi.corps, vars);

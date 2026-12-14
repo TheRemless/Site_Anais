@@ -53,7 +53,7 @@ function formulaire(entree, apres) {
     bloc,
     champ(tr("Prix en {devise} (prix par jour pour une formule)", { devise: reglages().devise }), prix, tr("Laissez vide quand le prix dépend du dossier.")),
     h("label", { class: "case", for: "k-actif" }, actif, tr("Proposé dans l'éditeur de devis")),
-    h("div", { class: "actions" }, entree.id ? h("button", { class: "danger", type: "button", onclick: async () => { if (await confirmer(tr("Supprimer « {libelle} » du catalogue ? Les devis déjà créés ne changent pas.", { libelle: entree.libelle }), tr("Supprimer"), true)) { await supprimer("catalogue", entree.id); apres(); } } }, tr("Supprimer")) : null, h("button", { class: "principal", type: "submit" }, tr("Enregistrer")))
+    h("div", { class: "actions" }, entree.id ? h("button", { class: "danger", type: "button", onclick: async () => { if (await confirmer(tr("Supprimer « {libelle} » du catalogue ? Les devis déjà créés ne changent pas.", { libelle: entree.libelle }), tr("Supprimer"), true)) { const avant = structuredClone(etat.brut.catalogue.find((x) => x.id === entree.id) || entree); await supprimer("catalogue", entree.id); apres(); (await import("./annuler-suppression.mjs")).catalogueSupprime(avant, () => naviguer(location.hash)); } } }, tr("Supprimer")) : null, h("button", { class: "principal", type: "submit" }, tr("Enregistrer")))
   );
   montrerCompris(prix, () => reglages().devise, lireMontant);
   return noeud;

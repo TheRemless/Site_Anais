@@ -4,7 +4,7 @@
 // relevé inventé du mois choisi (banque-demo.mjs), lu et contrôlé par le vrai code (banque-releve.mjs).
 import { partDisparue } from "./compta-local.mjs";
 import { tr } from "./i18n.mjs";
-import { lireReleve, controlerReleve, empreinteMouvement, bloquants, masquerCompte, resumeReleve, moisPrecedent } from "./banque-releve.mjs";
+import { lireReleve, controlerReleve, lignesReprises, repriseAttendue, empreinteMouvement, bloquants, masquerCompte, resumeReleve, moisPrecedent } from "./banque-releve.mjs";
 import { grilleDemo } from "./banque-demo.mjs";
 import { phraseDemo } from "./banque-phrase-demo.mjs";
 import { attenduFiche } from "./banque-fiches.mjs";
@@ -139,8 +139,12 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
       // Comme en base : l'apprentissage d'une autre ligne n'écrase pas ce qu'on sait d'une personne salariée.
       // Ni n'apprend une personne « salaires » à la place de qui voit les salaires.
       if ((a.categorie === "salaires" || (k && k.categorie === "salaires")) && !voitSalaires(m.entite_id)) return;
-      if (k) Object.assign(k, { genre: a.genre, categorie: a.categorie || "", vu_fois: k.vu_fois + 1, dernier_le: maintenant() });
-      else d().banque_contreparties.push({ id: uid(), organisation_id: m.organisation_id, banque: cp.banque || "", compte: cp.compte || "", nom_cle: cp.compte ? "" : String(cp.nom).toUpperCase(), nom: cp.nom || "", genre: a.genre, client_id: a.client_id || null, partenaire_id: a.partenaire_id || null, categorie: a.categorie || "", libelle: a.libelle || "", vu_fois: 1, dernier_le: maintenant() });
+      // Comme la migration 360 : qui, exactement, lu sur les fiches des parts validées quand elles désignent toutes la même personne.
+      // Deux personnes différentes : personne (null efface ce qui était retenu) ; aucune : ce qui était reste.
+      const client = a.genre === "client" ? a.client_id || seulDe(m.id, ["paiement", "rembourse_client"], (p) => clientDuPaiement(p.cible_id)) : null;
+      const partenaire = a.genre === "partenaire" ? a.partenaire_id || seulDe(m.id, ["net", "commission", "rembourse_recu"], (p) => partenaireDuNet(p.cible_id)) : null;
+      if (k) Object.assign(k, { genre: a.genre, client_id: client === false ? null : client || (k.genre === a.genre ? k.client_id : null), partenaire_id: partenaire === false ? null : partenaire || (k.genre === a.genre ? k.partenaire_id : null), categorie: a.categorie || "", vu_fois: k.vu_fois + 1, dernier_le: maintenant() });
+      else d().banque_contreparties.push({ id: uid(), organisation_id: m.organisation_id, banque: cp.banque || "", compte: cp.compte || "", nom_cle: cp.compte ? "" : String(cp.nom).toUpperCase(), nom: cp.nom || "", genre: a.genre, client_id: client || null, partenaire_id: partenaire || null, categorie: a.categorie || "", libelle: a.libelle || "", vu_fois: 1, dernier_le: maintenant() });
     }
   };
 
@@ -161,13 +165,54 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
       }
       const ancien = d().banque_mouvements.find((m) => m.id === r.mouvement_id);
       const ligne = d().banque_mouvements.filter((m) => m.import_id === nouveau.id && m.empreinte === ancien.empreinte && m.montant < 0).sort((a, b) => a.rang - b.rang)[0];
-      if (!ligne) continue;
+      // Comme la migration 360 : une ligne ignorée ou déjà expliquée ne reçoit plus de proposition.
+      if (!ligne || ligne.statut === "ignore" || ligne.statut === "rapproche") continue;
+      const explique = d().banque_rapprochements.filter((x) => x.mouvement_id === ligne.id && x.statut === "valide").reduce((t, x) => t + c2(x.montant), 0);
+      if (Math.min(c2(r.montant), Math.abs(c2(ligne.montant))) > Math.abs(c2(ligne.montant)) - explique) continue;
       d().banque_rapprochements.push({ id: uid(), organisation_id: ligne.organisation_id, entite_id: ligne.entite_id, mouvement_id: ligne.id, lot: uid(), cible: "depense", cible_id: dep.id, montant: Math.min(Number(r.montant), Math.abs(ligne.montant)), categorie: dep.categorie, libelle: dep.libelle, apprendre: {}, origine: "regle", confiance: 90, raison: "Dépense du relevé remplacé, avec sa pièce ou sa note.", statut: "propose", propose_le: maintenant() });
       if (ligne.statut === "a_expliquer") ligne.statut = "propose";
     }
     // « annulee » : ce que la base marque dans la raison, pour qu'un relevé annulé garde ce qui était (masquage des salaires).
     for (const r of d().banque_rapprochements) if (ids.has(r.mouvement_id) && r.statut !== "refuse") Object.assign(r, { statut: "refuse", annulee: true });
     for (const q of d().banque_questions) if (q.import_id === i.id && q.statut === "ouverte") q.statut = "close";
+  };
+
+  const reprendre = (ancien, nouveau, lus) => {
+    const vieilles = d().banque_mouvements.filter((m) => m.import_id === ancien.id);
+    const parRang = new Map(d().banque_mouvements.filter((m) => m.import_id === nouveau.id).map((m) => [m.rang, m]));
+    const salaires = mouvementsSalaire();
+    const passe = new Map();
+    for (const [id, rang] of lignesReprises(vieilles, lus)) {
+      const v = vieilles.find((m) => m.id === id);
+      const n = parRang.get(rang);
+      passe.set(id, n.id);
+      Object.assign(n, { statut: v.statut, note: v.note });
+      for (const f of d().paie_fiches || []) if (f.mouvement_bancaire_id === id) f.mouvement_bancaire_id = n.id;
+      for (const r of d().banque_rapprochements) {
+        if (r.mouvement_id !== id) continue;
+        if (r.statut === "refuse" && d().banque_depenses.some((x) => x.rapprochement_id === r.id)) continue;
+        r.mouvement_id = n.id;
+      }
+      // L'ancienne ligne de salaire reste masquée.
+      if (salaires.has(id)) d().banque_rapprochements.push({ id: uid(), organisation_id: v.organisation_id, entite_id: v.entite_id, mouvement_id: id, lot: uid(), cible: "salaire", cible_id: null, montant: Math.abs(v.montant), categorie: "", libelle: "", apprendre: {}, origine: "regle", raison: "Ligne reprise par le relevé qui remplace", statut: "refuse", annulee: true, propose_le: maintenant() });
+    }
+    for (const q of d().banque_questions) {
+      if (q.import_id !== ancien.id || q.statut === "close" || !q.mouvements.every((x) => passe.has(x))) continue;
+      Object.assign(q, { import_id: nouveau.id, mouvements: q.mouvements.map((x) => passe.get(x)) });
+    }
+  };
+
+  const clientDuPaiement = (id) => {
+    const p = (d().paiements || []).find((x) => x.id === id);
+    return ((d().dossiers || []).find((x) => p && x.id === p.dossier_id) || {}).client_id || null;
+  };
+  const partenaireDuNet = (id) => {
+    const n = (d().reservations_nets || []).find((x) => x.id === id);
+    return ((d().reservations || []).find((x) => n && x.id === n.reservation_id) || {}).partenaire_id || null;
+  };
+  const seulDe = (mouvementId, cibles, qui) => {
+    const vus = new Set(d().banque_rapprochements.filter((r) => r.mouvement_id === mouvementId && r.statut === "valide" && cibles.includes(r.cible)).map(qui).filter(Boolean));
+    return vus.size === 1 ? [...vus][0] : vus.size ? false : null;
   };
 
   // Les fiches qui relient un document de Gestion aux parts des mouvements du mois.
@@ -267,6 +312,7 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
     banque_ignorer({ p_mouvement, p_note }) {
       const m = d().banque_mouvements.find((x) => x.id === p_mouvement);
       exiger(m.entite_id, "banque.rapprocher");
+      if ((d().banque_imports.find((i) => i.id === m.import_id) || {}).statut !== "garde") throw new Error(tr("Relevé annulé ou remplacé"));
       exigerLigne(m.id);
       if (d().banque_rapprochements.some((r) => r.mouvement_id === m.id && r.statut === "valide")) throw new Error(tr("Mouvement déjà rapproché"));
       m.statut = "ignore";
@@ -276,6 +322,7 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
     banque_rouvrir({ p_mouvement }) {
       const m = d().banque_mouvements.find((x) => x.id === p_mouvement);
       exiger(m.entite_id, "banque.rapprocher");
+      if ((d().banque_imports.find((i) => i.id === m.import_id) || {}).statut !== "garde") throw new Error(tr("Relevé annulé ou remplacé"));
       exigerLigne(m.id);
       for (const r of d().banque_rapprochements) if (r.mouvement_id === m.id && r.statut === "valide") r.statut = "refuse";
       m.statut = "a_expliquer";
@@ -289,6 +336,14 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
       if (q.statut !== "ouverte") throw new Error(tr("Question déjà répondue ou close"));
       q.mouvements.forEach(exigerLigne);
       Object.assign(q, { statut: "repondue", reponse: String(p_reponse).trim(), repondu_le: maintenant(), repondu_par: utilisateur().user_id });
+    },
+    banque_contrepartie_oublier({ p_id }) {
+      const i = d().banque_contreparties.findIndex((k) => k.id === p_id);
+      const k = d().banque_contreparties[i];
+      const ent = k && d().entites.find((e) => e.organisation_id === k.organisation_id && peut(e.id, "banque.rapprocher"));
+      if (!ent) exiger(null, "banque.rapprocher");
+      if (k.categorie === "salaires" && !voitSalaires(ent.id)) refusSalaires();
+      d().banque_contreparties.splice(i, 1);
     },
     banque_import_annuler({ p_import }) {
       const i = d().banque_imports.find((x) => x.id === p_import);
@@ -362,7 +417,14 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
       const caches = masques();
       const depCachees = depensesMasquees();
       const cachee = (r) => caches.has(r.mouvement_id) || ((r.cible === "salaire" || r.categorie === "salaires") && !voitSalaires(r.entite_id)) || (r.cible === "depense" && depCachees.has(r.cible_id));
+      const orga = compte.organisation_id;
+      const contreparties = d().banque_contreparties
+        .filter((k) => k.organisation_id === orga && !(k.categorie === "salaires" && !voitSalaires(compte.entite_id)))
+        .filter((k) => !d().banque_mouvements.some((m) => caches.has(m.id) && (k.compte ? (m.contrepartie || {}).compte === k.compte : nom((m.contrepartie || {}).nom) === nom(k.nom_cle))))
+        .map((k) => ({ ...k, clients: (d().clients || []).find((c) => c.id === k.client_id && droit(c.entite_id, "dossiers.lire")) || null, partenaires: (d().partenaires || []).find((x) => x.id === k.partenaire_id && droit(x.entite_id, "partenaires.lire")) || null }))
+        .sort((a, b) => String(b.dernier_le).localeCompare(String(a.dernier_le)));
       return structuredClone({
+        contreparties,
         imports,
         imp,
         mouvements: mouvements.map((m) => (caches.has(m.id) ? { ...m, masque: true, description: "", cheque: "", contrepartie: {}, empreinte: "", note: "" } : { ...m, masque: false })),
@@ -457,7 +519,14 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
       const meme = d().banque_imports.find((i) => i.compte_id === compte.id && i.periode === periode && i.statut === "garde");
       const avant = d().banque_imports.find((i) => i.compte_id === compte.id && i.periode === moisPrecedent(periode) && i.statut === "garde");
       const connues = new Set(d().banque_mouvements.filter((m) => m.compte_id === compte.id && m.import_id !== (meme || {}).id).map((m) => m.empreinte));
-      const controles = controlerReleve(r, { compte, precedent: avant ? { periode: avant.periode, solde_fin: c2(avant.solde_fin) } : null, dejaImporte: meme ? { id: meme.id, importe_le: meme.importe_le } : null, connues, aujourdhui: new Date().toISOString().slice(0, 10) });
+      let dejaImporte = null;
+      if (meme) {
+        const anciennes = d().banque_mouvements.filter((m) => m.import_id === meme.id);
+        const ids = new Set(anciennes.map((m) => m.id));
+        const faites = new Set([...anciennes.filter((m) => m.statut === "rapproche" || m.statut === "ignore" || m.note).map((m) => m.id), ...d().banque_rapprochements.filter((x) => ids.has(x.mouvement_id) && x.statut === "valide").map((x) => x.mouvement_id)]);
+        dejaImporte = { id: meme.id, importe_le: meme.importe_le, reprise: true, ...repriseAttendue(anciennes, faites, r.mouvements) };
+      }
+      const controles = controlerReleve(r, { compte, precedent: avant ? { periode: avant.periode, solde_fin: c2(avant.solde_fin) } : null, dejaImporte, connues, aujourdhui: new Date().toISOString().slice(0, 10) });
       const vue = { ...apercu(r, "xls"), controles };
       if (corps.action === "lire") return { statut: 200, corps: { ok: true, ...vue } };
       const bloque = bloquants(controles).filter((c) => !(c.code === "reimport" && corps.remplacer));
@@ -470,7 +539,9 @@ export function methodesBanque({ data, sauve, uid, droit, optionPrise, utilisate
       const ids = new Map(r.mouvements.map((m) => [m.rang, uid()]));
       for (const m of r.mouvements) d().banque_mouvements.push({ id: ids.get(m.rang), import_id: imp.id, compte_id: compte.id, organisation_id: compte.organisation_id, entite_id: compte.entite_id, rang: m.rang, date: m.date, heure: m.heure, code: m.code, description: m.description, cheque: "", montant: m.montant / 100, taxe: 0, solde: m.solde / 100, canal: m.canal, contrepartie: m.contrepartie, empreinte: empreinteMouvement(m), frais_de: m.frais_de ? ids.get(m.frais_de) : null, statut: "a_expliquer", note: "" });
       if (meme && corps.remplacer) {
-        // Comme banque_import_remplacer : l'ancien annulé avec ses dépenses (sauf pièce ou note, reproposées ici), puis marqué remplacé.
+        // Comme banque_import_remplacer : ce qui a été fait passe sur les lignes qui se retrouvent (migration 360), le reste de l'ancien est
+        // annulé avec ses dépenses (sauf pièce ou note, reproposées ici), puis l'ancien est marqué remplacé.
+        reprendre(meme, imp, r.mouvements);
         meme.statut = "garde";
         annulerReleve(meme, imp);
         Object.assign(meme, { statut: "remplace", remplace_par: imp.id });

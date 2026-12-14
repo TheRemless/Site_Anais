@@ -19,6 +19,7 @@ import {
 } from "../demandes-site-calc.mjs";
 import { boutonMessageClient } from "./message-client.mjs";
 import { relierConversationApresDemande, avertissementDossier, accordSecondDossier, boutonDelier } from "./demandes-whatsapp.mjs";
+import { statutRenomme } from "../ecrans-calc.mjs";
 
 let onglet = "a_traiter";
 let periode = "30";
@@ -384,7 +385,7 @@ function carte(d, trouverFiche) {
         ? h(
             "p",
             { class: "dsite-etat" },
-            h("span", { class: `tag dsite-statut s-${d.statut}` }, tr(STATUTS_DEMANDE[d.statut])),
+            h("span", { class: `tag dsite-statut s-${d.statut}` }, statutRenomme("demande", d.statut) || tr(STATUTS_DEMANDE[d.statut])),
             dossier ? h("a", { href: `#/dossier/${dossier.id}` }, tr("Dossier {ref}", { ref: dossier.ref })) : null,
             changes.length ? h("span", { class: "dsite-detail" }, pluriel(changes.length, N_("changement"), N_("changements"))) : null,
             // Reliée par le dossier créé depuis WhatsApp ou l'Assistant (migration 72) : pas de réponse préparée ici.
