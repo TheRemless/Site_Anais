@@ -493,6 +493,7 @@
   "garder_retrait_client()": [],
   "garder_retrait_service()": [],
   "garder_une_administration()": [],
+  "groupe_ligne(uuid,jsonb,jsonb)": [],
   "historique_comptable(uuid,jsonb)": [],
   "importer_clients(uuid,uuid,jsonb)": [
    "authenticated"
@@ -575,6 +576,7 @@
   ],
   "net_catalogue_ligne(uuid,text,text,boolean,date,numeric)": [],
   "net_reservation_calcule(reservations)": [],
+  "net_suivi(uuid,jsonb,numeric,date,numeric,date,numeric)": [],
   "nets_garde_liens()": [],
   "nets_garde_rapprochement()": [],
   "nets_garde_suppression()": [],
@@ -910,7 +912,9 @@
   ],
   "suivre_acces()": [],
   "suivre_devise_dossier()": [],
+  "suivre_nets_lignes_document()": [],
   "suivre_nets_options_document()": [],
+  "suivre_nets_reservation(reservations,date,numeric)": [],
   "suivre_profil()": [],
   "suivre_role()": [],
   "tableau_analytique(uuid,date,date,date)": [

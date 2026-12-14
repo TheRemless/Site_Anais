@@ -2,6 +2,8 @@
 -- L'écran écrit les périodes et les paliers dans `prestations.details` (prix de vente) et `prestations_nets.details` (nets) ; les nets prévus
 -- que la base calcule elle-même (service sans ligne de facture, ligne sans net) suivent la date du service et le groupe, et le droit
 -- « Modifier les prix de vente » protège aussi les prix des périodes et des paliers. La règle est celle de src/gestion/js/prix-calc.mjs.
+-- Un net écrit sur une ligne de devis ou de facture qui venait du catalogue suit la nouvelle date et le nouveau groupe (réservation changée,
+-- ou ligne changée sans réservation) ; un net tapé à la main ou déjà payé au partenaire reste.
 -- À exécuter une seule fois, après la migration 310, avec l'outil du même commit. Idempotente. Ne modifie aucune donnée : un tarif sans
 -- période ni palier se calcule comme avant, et aucun prix ni net déjà écrit ne change.
 -- Sans elle, l'écran marche : les nets de ces services sont alors ceux du tarif hors période.
@@ -127,6 +129,112 @@ begin
 end
 $$;
 
+-- Ligne enfant : « (per child) » dans l'intro, ou « , child » à la fin du nom.
+create or replace function ligne_enfant(l jsonb) returns boolean language sql immutable set search_path = public, pg_temp as $$
+  select coalesce(l->>'intro', '') ~* '(enfant|child)' or coalesce(nullif(l->>'titre', ''), l->>'libelle', '') ~* ',\s*(child|enfant)\M'
+$$;
+
+-- Le net écrit sur une ligne (documents_nets) passe avant le catalogue. Égal au net catalogue d'avant (ancienne date, ancien groupe), il prend
+-- le nouveau ; un net tapé à la main reste (netSuivi).
+create or replace function net_suivi(p_entite uuid, l jsonb, p_ecrit numeric, p_avant date, p_avant_n numeric, p_apres date, p_apres_n numeric) returns numeric
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  avant numeric;
+  apres numeric;
+begin
+  if p_ecrit is null or l->>'prestation_id' is null then return p_ecrit; end if;
+  avant := net_catalogue_ligne(p_entite, l->>'prestation_id', null, ligne_enfant(l), p_avant, p_avant_n);
+  if avant is distinct from p_ecrit then return p_ecrit; end if;
+  apres := net_catalogue_ligne(p_entite, l->>'prestation_id', null, ligne_enfant(l), p_apres, p_apres_n);
+  return coalesce(apres, p_ecrit);
+end
+$$;
+
+-- La date ou le groupe d'une réservation changent : les nets écrits sur ses lignes suivent, pour tous les rôles (l'écran sans droit sur les
+-- nets ne peut pas le faire). Un net déjà payé au partenaire ne bouge jamais. Rend true quand une ligne a changé.
+create or replace function suivre_nets_reservation(r reservations, p_avant date, p_avant_n numeric) returns boolean
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  ids text[];
+  d record;
+  l jsonb;
+  valeurs jsonb;
+  ecrit numeric;
+  nouveau numeric;
+  apres_n numeric := nullif(coalesce(nombre_json(r.personnes->'adultes'), 0) + coalesce(nombre_json(r.personnes->'enfants'), 0), 0);
+  change boolean := false;
+begin
+  if r.statut = 'annule' or (p_avant is not distinct from r.date_service and p_avant_n is not distinct from apres_n) then return false; end if;
+  if exists (select 1 from reservations_nets n where n.reservation_id = r.id and (n.net_paye is not null or n.paye_le is not null)) then return false; end if;
+  ids := array(select distinct x from unnest(array[nullif(r.ligne_id, '')] || array(select jsonb_array_elements_text(case when jsonb_typeof(r.details->'lignes_ids') = 'array' then r.details->'lignes_ids' else '[]'::jsonb end))) x where x is not null);
+  if cardinality(ids) = 0 then return false; end if;
+  for d in select doc.id, doc.contenu, dn.nets from documents doc join documents_nets dn on dn.document_id = doc.id
+           where doc.dossier_id = r.dossier_id and doc.entite_id = r.entite_id and doc.type in ('facture', 'devis') and jsonb_typeof(doc.contenu->'lignes') = 'array' loop
+    valeurs := d.nets;
+    for l in select x from jsonb_array_elements(d.contenu->'lignes') x where x->>'id' = any (ids) and coalesce(x->>'kind', 'ligne') not in ('texte', 'remise') loop
+      ecrit := nombre_json(valeurs->(l->>'id'));
+      nouveau := net_suivi(r.entite_id, l, ecrit, p_avant, p_avant_n, r.date_service, apres_n);
+      if nouveau is distinct from ecrit then valeurs := jsonb_set(valeurs, array[l->>'id'], to_jsonb(nouveau)); end if;
+    end loop;
+    if valeurs is distinct from d.nets then
+      update documents_nets set nets = valeurs where document_id = d.id;
+      change := true;
+    end if;
+  end loop;
+  return change;
+end
+$$;
+
+-- Le groupe d'une ligne de document (groupeDeLigne) : par personne, les quantités du même tarif à la même date ; sinon ses participants.
+create or replace function groupe_ligne(p_entite uuid, lignes jsonb, l jsonb) returns numeric
+language plpgsql stable security definer set search_path = public, pg_temp as $$
+declare
+  u text := (select p.unite from prestations p where p.id::text = l->>'prestation_id' and p.entite_id = p_entite);
+  n numeric := coalesce(nombre_json(l->'personnes'->'adultes'), 0) + coalesce(nombre_json(l->'personnes'->'enfants'), 0);
+begin
+  if u is distinct from 'pp' and n > 0 then return n; end if;
+  if u is distinct from 'pp' and u is distinct from 'ad' then return null; end if;
+  select sum(nombre_json(x->'qte')) into n from jsonb_array_elements(lignes) x
+  where coalesce(x->>'kind', 'ligne') not in ('texte', 'remise') and x->>'prestation_id' = l->>'prestation_id' and x->>'date_service' is not distinct from l->>'date_service';
+  return nullif(coalesce(n, 0), 0);
+end
+$$;
+
+-- La date ou le groupe d'une ligne changent sur un devis ou une facture : son net catalogue suit. Les lignes d'une réservation sont laissées
+-- à la réservation, dont la date passe avant.
+create or replace function suivre_nets_lignes_document() returns trigger
+language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  avant jsonb := case when jsonb_typeof(old.contenu->'lignes') = 'array' then old.contenu->'lignes' else '[]'::jsonb end;
+  apres jsonb := case when jsonb_typeof(new.contenu->'lignes') = 'array' then new.contenu->'lignes' else '[]'::jsonb end;
+  l jsonb;
+  o jsonb;
+  valeurs jsonb;
+  depart jsonb;
+  ecrit numeric;
+  nouveau numeric;
+begin
+  select dn.nets into valeurs from documents_nets dn where dn.document_id = new.id;
+  if valeurs is null then return null; end if;
+  depart := valeurs;
+  for l in select x from jsonb_array_elements(apres) x where coalesce(x->>'kind', 'ligne') not in ('texte', 'remise') loop
+    ecrit := nombre_json(valeurs->(l->>'id'));
+    if ecrit is null or l->>'prestation_id' is null then continue; end if;
+    select x into o from jsonb_array_elements(avant) x where x->>'id' = l->>'id' limit 1;
+    if o is null then continue; end if;
+    if exists (select 1 from reservations r where r.dossier_id = new.dossier_id and r.statut <> 'annule'
+               and (r.ligne_id = l->>'id' or (case when jsonb_typeof(r.details->'lignes_ids') = 'array' then r.details->'lignes_ids' else '[]'::jsonb end) ? (l->>'id'))) then continue; end if;
+    nouveau := net_suivi(new.entite_id, l, ecrit, date_tarif(o->>'date_service'), groupe_ligne(new.entite_id, avant, o), date_tarif(l->>'date_service'), groupe_ligne(new.entite_id, apres, l));
+    if nouveau is distinct from ecrit then valeurs := jsonb_set(valeurs, array[l->>'id'], to_jsonb(nouveau)); end if;
+  end loop;
+  if valeurs is distinct from depart then update documents_nets set nets = valeurs where document_id = new.id; end if;
+  return null;
+end
+$$;
+drop trigger if exists suivre_nets_lignes_document on documents;
+create trigger suivre_nets_lignes_document after update of contenu on documents
+  for each row when (new.type in ('facture', 'devis')) execute function suivre_nets_lignes_document();
+
 create or replace function net_reservation_calcule(r reservations, out net numeric, out complet boolean)
 language plpgsql stable security definer set search_path = public, pg_temp as $$
 declare
@@ -166,8 +274,9 @@ begin
         trouve := true;
         q := coalesce(nombre_json(l->'qte'), 1);
         brut := case when nombre_json(l->'unite') is not null and nombre_json(l->'qte') is not null then nombre_json(l->'unite') * nombre_json(l->'qte') else nombre_json(l->'montant') end;
-        enfant := coalesce(l->>'intro', '') ~* '(enfant|child)' or coalesce(nullif(l->>'titre', ''), l->>'libelle', '') ~* ',\s*(child|enfant)\M';
-        ln := coalesce(nombre_json(doc_nets->(l->>'id')), net_catalogue_ligne(r.entite_id, l->>'prestation_id', l->>'trajet_id', enfant, coalesce(date_tarif(l->>'date_service'), r.date_service), groupe));
+        enfant := ligne_enfant(l);
+        -- La date du service d'abord, celle de la ligne à défaut.
+        ln := coalesce(nombre_json(doc_nets->(l->>'id')), net_catalogue_ligne(r.entite_id, l->>'prestation_id', l->>'trajet_id', enfant, coalesce(r.date_service, date_tarif(l->>'date_service')), groupe));
         if ln is not null then
           net := coalesce(net, 0) + round(ln * q, 2);
         elsif coalesce(brut, 0) > 0 then
@@ -219,8 +328,14 @@ end
 $$;
 
 create or replace function remplir_nets_reservation() returns trigger language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  lignes_suivies boolean := false;
 begin
-  if tg_op = 'UPDATE'
+  -- Les nets écrits sur les lignes d'abord : un net qui a suivi fait recalculer celui du service.
+  if tg_op = 'UPDATE' and (new.date_service is distinct from old.date_service or new.personnes is distinct from old.personnes) then
+    lignes_suivies := suivre_nets_reservation(new, old.date_service, nullif(coalesce(nombre_json(old.personnes->'adultes'), 0) + coalesce(nombre_json(old.personnes->'enfants'), 0), 0));
+  end if;
+  if tg_op = 'UPDATE' and not lignes_suivies
     and new.prestation_id is not distinct from old.prestation_id and new.trajet_id is not distinct from old.trajet_id
     and new.partenaire_id is not distinct from old.partenaire_id and new.personnes is not distinct from old.personnes
     and new.paye_sur_place is not distinct from old.paye_sur_place and new.montant_vente is not distinct from old.montant_vente
@@ -232,7 +347,7 @@ begin
     return null;
   end if;
   -- Le net ne dépend que du tarif, des personnes, des jours et des lignes (et revient avec un service réactivé).
-  perform calculer_nets_reservation(new.id, false, tg_op = 'INSERT'
+  perform calculer_nets_reservation(new.id, false, tg_op = 'INSERT' or lignes_suivies
     or new.prestation_id is distinct from old.prestation_id or new.trajet_id is distinct from old.trajet_id
     or new.personnes is distinct from old.personnes or new.ligne_id is distinct from old.ligne_id or new.statut is distinct from old.statut
     or (new.details->'jours') is distinct from (old.details->'jours') or (new.details->'lignes_ids') is distinct from (old.details->'lignes_ids')
@@ -280,6 +395,11 @@ revoke all on function palier_applicable(jsonb, numeric) from public, anon, auth
 revoke all on function net_du_jour(jsonb, jsonb, numeric, numeric, date, numeric) from public, anon, authenticated;
 revoke all on function periode_du_service_change(uuid, uuid, jsonb, date, date) from public, anon, authenticated;
 revoke all on function net_catalogue_ligne(uuid, text, text, boolean, date, numeric) from public, anon, authenticated;
+revoke all on function ligne_enfant(jsonb) from public, anon, authenticated;
+revoke all on function net_suivi(uuid, jsonb, numeric, date, numeric, date, numeric) from public, anon, authenticated;
+revoke all on function suivre_nets_reservation(reservations, date, numeric) from public, anon, authenticated;
+revoke all on function groupe_ligne(uuid, jsonb, jsonb) from public, anon, authenticated;
+revoke all on function suivre_nets_lignes_document() from public, anon, authenticated;
 revoke all on function net_reservation_calcule(reservations) from public, anon, authenticated;
 revoke all on function remplir_nets_reservation() from public, anon, authenticated;
 

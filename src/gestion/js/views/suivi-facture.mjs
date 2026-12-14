@@ -10,6 +10,7 @@ import { formatMontant, formatDate, totaux, montantSurPlace } from "../calc.mjs"
 import { langueClient, contenuAvecSurPlace, contenuAvecReservation, contenuAvecService, contenuSansReservation, attenduDepuisFacture, ecartReservation, personnesTexte, datesDepuisReservations, descriptionService } from "../operations-calc.mjs";
 import { prestationEnfant, prixEnfantDe } from "../demande-base.mjs";
 import { tarifAu, netAu } from "../prix-calc.mjs";
+import { netCatalogueLigne, netPaye } from "../nets-base-local.mjs";
 import { contenuAvecEnfants, lignesIdsAvec } from "../dossier-gestes-calc.mjs";
 import { tr, langueActive } from "../i18n.mjs";
 import { suitePrixDocument } from "../encaisser-calc.mjs";
@@ -235,10 +236,13 @@ export function suitesDocuments(documents, r, { avant, apres, mode = null, servi
   const out = { changements: [], ajoutees: [], retirees: [], raisonEnfant: "", restes: new Map() };
   // Une ligne ajoutée (enfant) prend le tarif de la nouvelle date et du nouveau groupe. Les lignes déjà là gardent leur prix.
   const tarifEnfant = (l) => tarifEnfantCatalogue(l, quandService(apres.date_service, pb));
+  // Le net écrit sur les lignes suit, sauf quand il est déjà payé au partenaire.
+  const { db } = contexteDeLaLigne(r);
+  const netDuTarif = netPaye(db.reservations_nets, r.id) ? null : (l, quand) => netCatalogueLigne(l, db, r.entite_id, quand);
   for (const doc of documents) {
     let suite = doc.contenu;
     if (mode) suite = contenuAvecSurPlace(suite, r, mode.surPlace) || suite;
-    if (dateChangee || personnesChangees) suite = contenuAvecReservation(suite, r, avant, apres, { tarifEnfant }).contenu || suite;
+    if (dateChangee || personnesChangees) suite = contenuAvecReservation(suite, r, avant, apres, { tarifEnfant, netDuTarif }).contenu || suite;
     if (personnesChangees) {
       const langue = suite.langue === "en" ? "en" : "";
       const e = contenuAvecEnfants(suite, r, avant, apres, { tarifEnfant, uid, langue, decrire: (l) => descriptionService(l, langue || "fr") });

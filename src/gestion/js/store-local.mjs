@@ -15,7 +15,7 @@ import { analyserLocal, faitsLocal } from "./analyses.mjs";
 import { tr, langueActive } from "./i18n.mjs";
 import { aPreparerLocal, emettreLocal, envoyerLocal, calculLocal, annulerLocal, facturesVisibles, venteConvertieLocale } from "./fiduciaire-local.mjs";
 import { releveLignesLocales, relevesListe as relevesListeLocal, preparerReleveLocal, envoyerRelevesLocal, retirerEnvoiLocal, noterTelechargementLocal } from "./releves-local.mjs";
-import { calculerNets, suiviDeclencheur, lignesOptionChangees } from "./nets-base-local.mjs";
+import { calculerNets, suiviDeclencheur, lignesOptionChangees, suivreNetsReservation, suivreNetsDocument } from "./nets-base-local.mjs";
 import { imputationDossier } from "./operations-calc.mjs";
 import { accesLocal, coursesLocales, saisieLocale } from "./courses-partenaire-calc.mjs";
 import { corrigerLocal } from "./encaisser-calc.mjs";
@@ -847,7 +847,9 @@ export function creer() {
   // Comme le déclencheur remplir_nets (migration 32) : après l'écriture d'une réservation de Secret, le net et la commission prévus suivent le tarif,
   // les personnes et les lignes de facture, sans jamais écraser une valeur saisie à la main (contrôle du 17.11.2026, D2).
   const remplirNets = (r, avant) => {
-    const suivi = suiviDeclencheur(avant, r, data);
+    // Les nets écrits sur les lignes d'abord (migration 350) : un net qui a suivi fait recalculer celui du service.
+    const lignesSuivies = suivreNetsReservation(avant, r, data);
+    const suivi = lignesSuivies ? { suivreNet: true } : suiviDeclencheur(avant, r, data);
     if (!suivi) return;
     const n = data.reservations_nets.find((x) => x.reservation_id === r.id) || null;
     const excursions = (entiteId) => ((data.reglages || {})[entiteId] || {}).fonctionnement === "excursions";
@@ -2613,6 +2615,7 @@ export function creer() {
       if (copie) remplirNets(ligne, copie);
       // Comme suivre_nets_options_document (migration 130) : une ligne d'option changée sur la facture ou le devis fait suivre le net.
       if (contenuAvant && ["facture", "devis"].includes(ligne.type)) {
+        suivreNetsDocument(contenuAvant, ligne, data);
         const ids = lignesOptionChangees(contenuAvant, ligne.contenu);
         if (ids.size)
           for (const r of data.reservations.filter((x) => x.dossier_id === ligne.dossier_id && x.statut !== "annule" && [x.ligne_id, ...((x.details && x.details.lignes_ids) || [])].some((id) => ids.has(id)))) {

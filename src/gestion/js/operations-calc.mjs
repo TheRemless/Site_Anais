@@ -3,6 +3,7 @@
 
 import { langueActive, N_ } from "./i18n.mjs";
 import { chiffres, estLigneSupplement, estLigneOption, ligneOption, prefixeProgramme, libelleClient, libelleUnite, quantiteParDefaut } from "./partenaires-calc.mjs";
+import { netSuivi } from "./prix-calc.mjs";
 import { SUR_PLACE, CHEZ_NOUS, commissionNulle, modeReglement, montantLigne, nombreTexte } from "./calc.mjs";
 import { estTaxi } from "./taxi-calc.mjs";
 import { sortieBanque } from "./sortie-banque-calc.mjs";
@@ -1503,7 +1504,25 @@ export function contenuAvecSurPlace(contenu, r, valeur) {
 // ({ cle: "date_service" | "adultes" | "enfants", ... }). Rien n'est modifié sur place. L'heure du pickup ne figure pas sur la facture.
 // `tarifEnfant(ligne)` : le tarif enfant du catalogue de la ligne ({ unite, net }) ou null. Il dit si des enfants comptés au prix adulte le sont faute
 // de prix enfant ; sans lui, seule une réservation aux personnes reprises du dossier prend ce chemin.
-export function contenuAvecReservation(contenu, r, avant, apres, { tarifEnfant = null } = {}) {
+// `netDuTarif(ligne, { date, personnes })` : le net catalogue d'une ligne (netCatalogueLigne), ou null. Donné, le net écrit sur la ligne qui
+// venait du catalogue suit la nouvelle date et le nouveau groupe (netSuivi) ; à ne pas donner quand le net est déjà payé au partenaire.
+export function contenuAvecReservation(contenu, r, avant, apres, { tarifEnfant = null, netDuTarif = null } = {}) {
+  const res = lignesAvecReservation(contenu, r, avant, apres, tarifEnfant);
+  if (!netDuTarif) return res;
+  const ids = new Set([r.ligne_id, ...((r.details && r.details.lignes_ids) || [])].filter(Boolean));
+  const quand = (x) => ({ date: x.date_service || "", personnes: (Number(x.personnes && x.personnes.adultes) || 0) + (Number(x.personnes && x.personnes.enfants) || 0) || null });
+  let change = false;
+  const lignes = (((res.contenu || contenu) || {}).lignes || []).map((l) => {
+    if (!ids.has(l.id) || l.kind === "texte" || l.kind === "remise" || l.net === null || l.net === undefined || l.net === "") return l;
+    const v = netSuivi(Number(l.net), netDuTarif(l, quand(avant)), netDuTarif(l, quand(apres)));
+    if (v === Number(l.net)) return l;
+    change = true;
+    return { ...l, net: v };
+  });
+  return change ? { ...res, contenu: { ...(res.contenu || contenu), lignes } } : res;
+}
+
+function lignesAvecReservation(contenu, r, avant, apres, tarifEnfant) {
   const ids = new Set([r.ligne_id, ...((r.details && r.details.lignes_ids) || [])].filter(Boolean));
   const lignes = (contenu && contenu.lignes) || [];
   const toutes = lignes.filter((l) => ids.has(l.id) && l.kind !== "texte" && l.kind !== "remise");

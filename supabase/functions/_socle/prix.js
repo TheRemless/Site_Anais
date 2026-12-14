@@ -116,6 +116,25 @@ export function netAu(p, net, { date = "", personnes = null } = {}) {
   return a.saison || a.palier ? netsVariante(a, net) : net;
 }
 
+// Le net écrit sur une ligne suit le catalogue tant qu'il en venait : égal au net d'avant (ancienne date, ancien groupe), il prend le nouveau ;
+// tapé à la main, il reste. Migration 350 (net_suivi).
+/** @param {number | null} ecrit @param {number | null} avant @param {number | null} apres */
+export const netSuivi = (ecrit, avant, apres) => (ecrit !== null && ecrit === avant && apres !== null && apres !== avant ? apres : ecrit);
+
+// Le groupe d'une ligne de document. Tarif par personne : les quantités des lignes du même tarif à la même date (adultes et enfants). Sinon
+// ce qu'on sait d'ailleurs (`defaut` : le dossier, la réservation), puis les participants de la ligne. null : rien ne le dit.
+// Migration 350 (groupe_ligne).
+/** @param {any[]} lignes @param {any} l @param {string | null | undefined} unite @param {number | null} [defaut] @returns {number | null} */
+export function groupeDeLigne(lignes, l, unite, defaut = null) {
+  if (!l) return defaut;
+  const memes = () => liste(lignes)
+    .filter((x) => x && x.kind !== "texte" && x.kind !== "remise" && x.prestation_id === l.prestation_id && (x.date_service || null) === (l.date_service || null))
+    .reduce((s, x) => s + (nombrePrix(x.qte) || 0), 0) || null;
+  if (unite === "pp") return memes() ?? defaut;
+  const p = l.personnes || {};
+  return defaut ?? ((Number(p.adultes) || 0) + (Number(p.enfants) || 0) || (unite === "ad" ? memes() : null));
+}
+
 // Tous les prix de vente qu'un tarif peut prendre (contrôles des messages : un prix de période est un prix de vente).
 export function tousLesPrix(p) {
   const d = (p && p.details) || p || {};

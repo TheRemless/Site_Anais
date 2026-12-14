@@ -79,7 +79,7 @@ console.log("== Migration (jouée deux fois) ==");
 await db.exec(lire(MIG));
 await db.exec(lire(MIG));
 ok((await q("select count(*)::int n from pg_proc where proname = 'net_catalogue_ligne'"))[0].n === 1, "une seule signature de net_catalogue_ligne");
-ok((await q("select bool_or(has_function_privilege('authenticated', oid, 'execute') or has_function_privilege('anon', oid, 'execute')) v from pg_proc where proname in ('net_catalogue_ligne', 'net_reservation_calcule', 'net_du_jour', 'saison_applicable', 'saison_contient', 'saison_jours', 'palier_applicable', 'date_tarif', 'periode_du_service_change', 'remplir_nets_reservation')"))[0].v === false, "fonctions internes fermées à l'API");
+ok((await q("select bool_or(has_function_privilege('authenticated', oid, 'execute') or has_function_privilege('anon', oid, 'execute')) v from pg_proc where proname in ('net_suivi', 'suivre_nets_reservation', 'suivre_nets_lignes_document', 'groupe_ligne', 'ligne_enfant', 'net_catalogue_ligne', 'net_reservation_calcule', 'net_du_jour', 'saison_applicable', 'saison_contient', 'saison_jours', 'palier_applicable', 'date_tarif', 'periode_du_service_change', 'remplir_nets_reservation')"))[0].v === false, "fonctions internes fermées à l'API");
 await db.query("select calculer_nets_reservation($1, false, true)", [rTemoin]);
 ok((await net(rTemoin)) === 1951.5, "après : le net du tarif sans période ne change pas");
 
@@ -143,7 +143,55 @@ const d2 = uid();
 await db.query("insert into dossiers (id, entite_id, ref, client_id) values ($1, $2, 'T-2', $3)", [d2, ent.id, client]);
 await db.query("insert into documents (id, entite_id, dossier_id, type, date_emission, contenu) values ($1, $2, $3, 'facture', '2026-11-20', $4)", [doc, ent.id, d2, J({ lignes: [{ id: "a", prestation_id: tarif, qte: 2, unite: 1800, date_service: "2026-11-20" }] })]);
 const parLigne = await reserver({ dossier_id: d2, prestation_id: tarif, ligne_id: "a", date_service: "2027-06-15" });
-ok((await net(parLigne)) === 2400, "ligne sans net : période de la date de la ligne");
+ok((await net(parLigne)) === 1000, "ligne sans net : la date du service passe avant celle de la ligne");
+const sansDateLigne = await reserver({ dossier_id: d2, prestation_id: tarif, ligne_id: "a", date_service: null });
+ok((await net(sansDateLigne)) === 2400, "ligne sans net et service sans date : la date de la ligne");
+
+console.log("== Le net écrit sur la ligne suit la date et le groupe ==");
+// Une facture avec une ligne au net écrit (documents_nets), et la réservation qui la porte.
+let no = 0;
+const facturer = async ({ netLigne, date = "2027-06-15", adultes = 2, reservation = true, type = "facture", qte = adultes }) => {
+  const dossierF = uid();
+  await db.query("insert into dossiers (id, entite_id, ref, client_id) values ($1, $2, $3, $4)", [dossierF, ent.id, `N-${++no}`, client]);
+  const document = uid();
+  const contenu = { lignes: [{ id: "a", prestation_id: tarif, qte, unite: 1000, date_service: date }] };
+  await db.query("insert into documents (id, entite_id, dossier_id, type, date_emission, contenu) values ($1, $2, $3, $4, '2026-11-01', $5)", [document, ent.id, dossierF, type, J(contenu)]);
+  await db.query("insert into documents_nets (document_id, entite_id, nets) values ($1, $2, $3)", [document, ent.id, J({ a: netLigne })]);
+  const id = reservation ? await reserver({ dossier_id: dossierF, prestation_id: tarif, ligne_id: "a", date_service: date, personnes: { adultes } }) : null;
+  const ecrit = async () => Number((await q("select nets->>'a' v from documents_nets where document_id = $1", [document]))[0].v);
+  return { id, document, contenu, ecrit };
+};
+const dater = (id, date) => db.query("update reservations set date_service = $2 where id = $1", [id, date]);
+const grouper = (id, adultes) => db.query("update reservations set personnes = $2 where id = $1", [id, J({ adultes })]);
+
+const l1 = await facturer({ netLigne: 500 });
+ok((await net(l1.id)) === 1000, "départ : net de la ligne 500 × 2");
+await dater(l1.id, "2027-12-25");
+ok((await l1.ecrit()) === 1700 && (await net(l1.id)) === 3400, "la date passe aux fêtes : net de la ligne 1700 et non 500, soit 3400 et non 1000");
+const l2 = await facturer({ netLigne: 500 });
+await db.query("update documents set contenu = $2 where id = $1", [l2.document, J({ lignes: [{ ...l2.contenu.lignes[0], qte: 6 }] })]);
+await grouper(l2.id, 6);
+ok((await l2.ecrit()) === 450 && (await net(l2.id)) === 2700, "de 2 à 6 personnes : palier à 450, soit 2700 et non 3000");
+const l3 = await facturer({ netLigne: 555 });
+await dater(l3.id, "2027-12-25");
+ok((await l3.ecrit()) === 555 && (await net(l3.id)) === 1110, "un net tapé à la main sur la ligne reste");
+const l4 = await facturer({ netLigne: 500 });
+await db.query("update reservations_nets set net_paye = 1000, paye_le = '2026-11-01' where reservation_id = $1", [l4.id]);
+await dater(l4.id, "2027-12-25");
+ok((await l4.ecrit()) === 500 && (await net(l4.id)) === 1000, "un net déjà payé au partenaire ne bouge pas");
+
+// Un devis sans réservation : la ligne change de date, son net suit.
+const l5 = await facturer({ netLigne: 500, reservation: false, type: "devis" });
+await db.query("update documents set contenu = $2 where id = $1", [l5.document, J({ lignes: [{ ...l5.contenu.lignes[0], date_service: "2027-11-20" }] })]);
+ok((await l5.ecrit()) === 1200, "devis sans réservation : la date de la ligne change, le net passe de 500 à 1200");
+await db.query("update documents set contenu = $2 where id = $1", [l5.document, J({ lignes: [{ ...l5.contenu.lignes[0], date_service: "2027-11-20", qte: 6 }] })]);
+ok((await l5.ecrit()) === 1200, "la période garde son net quand elle en a un, quel que soit le groupe");
+const l6 = await facturer({ netLigne: 500, reservation: false, type: "devis" });
+await db.query("update documents set contenu = $2 where id = $1", [l6.document, J({ lignes: [{ ...l6.contenu.lignes[0], qte: 6 }] })]);
+ok((await l6.ecrit()) === 450, "devis sans réservation : 6 personnes, palier à 450");
+const l7 = await facturer({ netLigne: 500 });
+await db.query("update documents set contenu = $2 where id = $1", [l7.document, J({ lignes: [{ ...l7.contenu.lignes[0], date_service: "2027-11-20" }] })]);
+ok((await l7.ecrit()) === 500, "ligne d'une réservation : la date du service passe avant, le net ne bouge pas sans elle");
 
 console.log("== La démo fait pareil ==");
 const donnees = { prestations: await q("select *, prix_vente::float8 prix_vente from prestations where entite_id = $1", [ent.id]), prestations_nets: await q("select prestation_id, net::float8 net, net_enfant::float8 net_enfant, details from prestations_nets"), trajets: [], trajets_nets: [], documents: [], dossiers: [], partenaires_prives: [], reglages: {}, excursions: () => true };
@@ -164,7 +212,7 @@ ok(suiviDeclencheur(avantR, { ...avantR, date_service: "2027-06-20" }, donnees) 
 
 console.log("== Droit « Modifier les prix de vente » ==");
 const role = uid();
-await db.query("insert into roles (id, entite_id, nom, permissions) values ($1, $2, 'Sans les prix', $3)", [role, ent.id, ["partenaires.lire", "partenaires.ecrire"]]);
+await db.query("insert into roles (id, entite_id, nom, permissions) values ($1, $2, 'Sans les prix', $3)", [role, ent.id, ["partenaires.lire", "partenaires.ecrire", "dossiers.lire", "dossiers.ecrire", "documents.lire", "documents.ecrire", "finances.voir"]]);
 const autre = (await q("insert into auth.users (email) values ('autre@test') returning id"))[0].id;
 await db.exec("set session_replication_role = replica");
 await db.query("update profils set actif = true, organisation_id = (select organisation_id from entites where id = $1) where user_id = $2", [ent.id, autre]);
@@ -189,12 +237,20 @@ ok(/prix de vente/.test(await modifier({})), "sans le droit : retirer les pério
 ok(/prix de vente/.test(await commeAutre("insert into prestations (entite_id, partenaire_id, famille, libelle, details) values ($1, $2, 'autre', 'Nouveau', $3)", [ent.id, partenaire, J({ saisons: [HAUTE] })])), "sans le droit : un tarif créé avec des périodes est refusé");
 ok((await commeAutre("insert into prestations (entite_id, partenaire_id, famille, libelle, details) values ($1, $2, 'autre', 'Sans prix', '{}')", [ent.id, partenaire])) === "", "sans le droit : un tarif sans prix se crée");
 
+console.log("== Le même suivi pour qui n'a pas le droit sur les nets ==");
+const s1 = await facturer({ netLigne: 500 });
+ok((await commeAutre("update reservations set date_service = '2027-12-25' where id = $1", [s1.id])) === "", "sans le droit des nets : la date de la réservation se change");
+ok((await s1.ecrit()) === 1700, "sans le droit des nets : le net de la ligne passe de 500 à 1700");
+const s2 = await facturer({ netLigne: 500, reservation: false, type: "devis" });
+ok((await commeAutre("update documents set contenu = $2 where id = $1", [s2.document, J({ lignes: [{ ...s2.contenu.lignes[0], date_service: "2027-12-25" }] })])) === "", "sans le droit des nets : la date d'une ligne du devis se change");
+ok((await s2.ecrit()) === 1700, "sans le droit des nets : le net de la ligne du devis suit");
+
 console.log("== Retour et rejeu ==");
 for (const f of apres) await db.exec(lire(f));
 horsEtatFinal("retour arrière et rejeu de la migration 350", 3);
 for (const f of retoursApres(liste, MIG, W)) await db.exec(lire(f));
 await db.exec(lire(RETOUR));
-ok((await q("select count(*)::int n from pg_proc where proname in ('net_du_jour', 'saison_applicable', 'periode_du_service_change')"))[0].n === 0, "retour : les fonctions de la 350 sont parties");
+ok((await q("select count(*)::int n from pg_proc where proname in ('net_du_jour', 'saison_applicable', 'periode_du_service_change', 'net_suivi', 'suivre_nets_reservation', 'suivre_nets_lignes_document', 'groupe_ligne', 'ligne_enfant')"))[0].n === 0, "retour : les fonctions de la 350 sont parties");
 const apresRetour = await reserver({ prestation_id: tarif, date_service: "2026-11-20" });
 ok((await net(apresRetour)) === 1000, "retour : la base ne lit plus les périodes");
 ok(((await q("select details from prestations where id = $1", [tarif]))[0].details.saisons || []).length === 2, "retour : les périodes restent dans le tarif");
