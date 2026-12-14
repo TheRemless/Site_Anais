@@ -200,7 +200,7 @@ function ouvrir(select, bouton) {
       const li = el("li", { id: `liste-o-${n}-${visibles.length}`, role: "option", "aria-selected": o.valeur === valeur ? "true" : "false", "aria-disabled": o.inactif ? "true" : null });
       li.append(el("span", {}, o.texte || "—"));
       if (o.detail) li.append(el("small", {}, o.detail));
-      if (!o.inactif) li.addEventListener("click", () => (choisir(select, o.valeur), fermer()));
+      if (!o.inactif) li.addEventListener("click", () => (fermer(), choisir(select, o.valeur)));
       liste.append(li);
       if (!o.inactif) visibles.push({ li, o });
     };
@@ -235,6 +235,7 @@ function ouvrir(select, bouton) {
   function fermer(rendreFocus = true) {
     if (!fond.isConnected) return;
     fond.remove();
+    document.removeEventListener("keydown", surEchap, true);
     removeEventListener("resize", placer);
     removeEventListener("hashchange", surAdresse);
     ouvert = null;
@@ -244,13 +245,15 @@ function ouvrir(select, bouton) {
   const surAdresse = () => fermer(false);
 
   champ.addEventListener("input", dessiner);
+  // Sur le document et avant tout le monde : la fenêtre qui porte la liste ne doit pas se fermer avec elle, où que soit le curseur.
+  const surEchap = (e) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    fermer();
+  };
   boite.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
-      // La fenêtre qui porte la liste ne doit pas se fermer avec elle.
-      e.preventDefault();
-      e.stopPropagation();
-      fermer();
-    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (!visibles.length) return;
       actif = e.key === "ArrowDown" ? (actif + 1) % visibles.length : (actif <= 0 ? visibles.length : actif) - 1;
@@ -259,12 +262,13 @@ function ouvrir(select, bouton) {
       e.preventDefault();
       e.stopPropagation();
       const v = visibles[actif];
-      if (v) (choisir(select, v.o.valeur), fermer());
+      if (v) (fermer(), choisir(select, v.o.valeur));
     } else if (e.key === "Tab") fermer();
   });
   fond.addEventListener("mousedown", (e) => e.target === fond && (e.preventDefault(), fermer()));
   addEventListener("resize", placer);
   addEventListener("hashchange", surAdresse);
+  document.addEventListener("keydown", surEchap, true);
   document.body.append(fond);
   bouton.setAttribute("aria-expanded", "true");
   ouvert = { select, fermer };

@@ -66,3 +66,12 @@ test("l'empreinte d'un voucher ne change pas sans champ imprimé, et change avec
   assert.equal(empreinteVoucher({ reservation: { ...base, details: { champs_voucher: "" } } }), avant);
   assert.notEqual(empreinteVoucher({ reservation: { ...base, details: { champs_voucher: "Niveau: PADI" } } }), avant);
 });
+
+test("un champ obligatoire partout reste montré ; un genre supprimé n'est plus proposé mais retient ses champs", async () => {
+  const g = await charger();
+  const genres = g.genresService({ genres_service: [{ cle: "g_plonge", nom: "Plongée", champs: ["niveau"], supprime: true }] });
+  assert.equal(g.champVisible({ cle: "niveau", obligatoire: true }, genres, null), true);
+  assert.equal(g.champVisible({ cle: "niveau" }, genres, null), false);
+  assert.deepEqual(g.genresProposes(genres), []);
+  assert.equal(g.genreDeService(genres, { details: { genre: "g_plonge" } }, null), null);
+});

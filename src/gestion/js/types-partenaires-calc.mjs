@@ -67,9 +67,17 @@ export function erreurTypes(types) {
   return null;
 }
 
-// La mention technique d'une fiche suit son type : un type « de la route » la pose, le quitter la retire. Le reste n'est pas touché.
-export function categorieSelonType(categorie, type) {
-  const c = String(categorie || "");
-  if (type && type.route) return /transfert|transfer|minivan/i.test(c) ? c : CATEGORIE_ROUTE;
-  return c === CATEGORIE_ROUTE ? "" : c;
+// La mention technique d'une fiche ne change QUE quand son type passe de « route » à « pas route » ou l'inverse. Une fiche qu'on réenregistre
+// sans changer de type n'est jamais touchée. Ce que la mention remplace est gardé (contact.categorie_avant) et revient si on fait marche arrière.
+// Rend { categorie, contact } à écrire, ou null.
+export function suiviCategorie(partenaire, typeAvant, typeApres) {
+  const avant = !!(typeAvant && typeAvant.route);
+  const apres = !!(typeApres && typeApres.route);
+  if (avant === apres) return null;
+  const c = String((partenaire || {}).categorie || "");
+  const contact = (partenaire || {}).contact || {};
+  if (apres) return /transfert|transfer|minivan/i.test(c) ? null : { categorie: CATEGORIE_ROUTE, contact: c ? { ...contact, categorie_avant: c } : contact };
+  if (c !== CATEGORIE_ROUTE) return null;
+  const { categorie_avant: ancienne = "", ...reste } = contact;
+  return { categorie: ancienne, contact: reste };
 }

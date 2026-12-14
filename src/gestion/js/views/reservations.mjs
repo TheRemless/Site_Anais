@@ -6,7 +6,7 @@ import { blocZonesPickup } from "./pickup-zones.mjs";
 import { blocChampsPropres, definitionsConnues, chargerChamps } from "./champs.mjs";
 import { TRANCHE, boutonPlus } from "./plus.mjs";
 import { actives, texteValeur } from "../champs-calc.mjs";
-import { genresService, genreDeService, champVisible, champRequis, manquantsDuGenre, texteChampsVoucher } from "../genres-service-calc.mjs";
+import { genresService, genresProposes, genreDeService, champVisible, champRequis, manquantsDuGenre, texteChampsVoucher } from "../genres-service-calc.mjs";
 import { champsVoucher, champsCourts, champsLongs, ERREURS_TRAJET } from "./champs-voucher.mjs";
 import { estRetourDepart, resumeTrajet, libelleSelonTrajet } from "../trajet-calc.mjs";
 import { heureAPoser } from "../pickup-calc.mjs";
@@ -396,7 +396,8 @@ export async function dupliquerService(r, apres) {
         // Un retour au point de départ dupliqué reste un retour au point de départ, avec son programme et sa durée.
         // L'origine d'un prix repris du client sans correction de Nani suit la copie (revue de la PR 307) : le contrôle ne lève jamais un net avec.
         // Les sièges enfant ou bébé suivent la copie (relecture de la PR 315).
-        details: { ...(r.details && r.details.prix_origine ? { prix_origine: r.details.prix_origine } : {}), ...detailsAvecSieges({}, siegesLus(r.details || {})), ...(copie.ids.length > 1 ? { lignes_ids: copie.ids } : {}), ...(estRetourDepart(r) ? { type_trajet: r.details.type_trajet, programme_trajet: r.details.programme_trajet || "", ...(r.details.duree_h ? { duree_h: r.details.duree_h } : {}) } : {}) },
+        details: { ...(r.details && r.details.prix_origine ? { prix_origine: r.details.prix_origine } : {}), ...detailsAvecSieges({}, siegesLus(r.details || {})), ...(copie.ids.length > 1 ? { lignes_ids: copie.ids } : {}), ...(estRetourDepart(r) ? { type_trajet: r.details.type_trajet, programme_trajet: r.details.programme_trajet || "", ...(r.details.duree_h ? { duree_h: r.details.duree_h } : {}) } : {}), ...Object.fromEntries(["genre", "champs_voucher"].filter((k) => (r.details || {})[k]).map((k) => [k, r.details[k]])) },
+        ...(r.champs && Object.keys(r.champs).length ? { champs: { ...r.champs } } : {}),
       });
       try {
         await modifier("documents", doc.id, { contenu: copie.contenu, updated_at: new Date().toISOString() });
@@ -676,19 +677,22 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   // Genre de service de l'agence : il suit le tarif choisi, sauf choix fait à la main, et dit quels champs demander.
   const genres = genresService(reglages());
   const genreInitial = genreDeService(genres, r, prestationActuelle);
-  const selGenre = h("select", { id: "r-genre" }, h("option", { value: "" }, tr("Aucun genre particulier")), genres.map((g) => h("option", { value: g.cle }, g.nom)));
+  const selGenre = h("select", { id: "r-genre" }, h("option", { value: "" }, tr("Aucun genre particulier")), genresProposes(genres).map((g) => h("option", { value: g.cle }, g.nom)));
   selGenre.value = genreInitial ? genreInitial.cle : "";
   const genreChoisi = () => genres.find((g) => g.cle === selGenre.value) || null;
-  let genreTouche = !!((r.details || {}).genre);
+  const duTarifChoisi = () => genreDeService(genres, null, etat.db.prestations.find((x) => x.id === (tarif.value.startsWith("p:") ? tarif.value.slice(2) : null)));
+  let genreTouche = !!((r.details || {}).genre) && (r.details || {}).genre !== (((prestationActuelle || {}).details) || {}).genre;
   // Champs de l'agence (migration 187) : avant les notes internes, seulement si l'organisation en a.
   const propresR = blocChampsPropres("reservation", r, { ancre: notes, visible: (d, v) => champVisible(d, genres, genreChoisi(), v), requis: (d) => champRequis(d, genreChoisi()) });
   selGenre.addEventListener("change", () => ((genreTouche = true), propresR.actualiser()));
-  tarif.addEventListener("change", () => {
+  const suivreTarif = () => {
     if (genreTouche) return;
-    const x = tarif.value.startsWith("p:") ? etat.db.prestations.find((y) => y.id === tarif.value.slice(2)) : null;
-    selGenre.value = (genreDeService(genres, null, x) || {}).cle || "";
+    selGenre.value = (duTarifChoisi() || {}).cle || "";
     propresR.actualiser();
-  });
+  };
+  tarif.addEventListener("change", suivreTarif);
+  // Changer de partenaire refait la liste des tarifs sans événement : le genre suit après.
+  partenaire.addEventListener("change", () => queueMicrotask(suivreTarif));
   notes.value = r.notes || "";
   // Ce qui figure sur le voucher et que la réservation seule ne dit pas.
   const dt = r.details || {};
@@ -871,10 +875,9 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
         const defsGenre = definitionsConnues();
         const detailsGenre = { ...(valeurs.details || r.details || {}) };
         if (genres.length) {
-          const duTarif = genreDeService(genres, null, etat.db.prestations.find((x) => x.id === (tarif.value.startsWith("p:") ? tarif.value.slice(2) : null)));
-          if (selGenre.value) detailsGenre.genre = selGenre.value;
-          else if (duTarif) detailsGenre.genre = "aucun";
-          else delete detailsGenre.genre;
+          const duTarif = (duTarifChoisi() || {}).cle || "";
+          if (selGenre.value === duTarif) delete detailsGenre.genre;
+          else detailsGenre.genre = selGenre.value || "aucun";
         }
         if (defsGenre) {
           const fr = langueClient(reglages()) !== "en";
@@ -950,7 +953,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     },
     champ(tr("Prestation"), libelle),
     // La référence s'imprime sur le voucher de Secret (« Operator ref. » dans Remarks, audit n° 61) ; Taxi ne l'imprime pas.
-    h("div", { class: "grille-form" }, champ(tr("Partenaire"), partenaire), champTarif, genres.length ? champ(tr("Genre de service"), selGenre) : null, champ(tr("Statut"), statut), champ(tr("Référence du partenaire"), reference, modeExcursions() && !modeTaxi() ? tr("Imprimée sur le voucher, dans Remarks (« Operator ref. »).") : null)),
+    h("div", { class: "grille-form" }, champ(tr("Partenaire"), partenaire), champTarif, genresProposes(genres).length ? champ(tr("Genre de service"), selGenre) : null, champ(tr("Statut"), statut), champ(tr("Référence du partenaire"), reference, modeExcursions() && !modeTaxi() ? tr("Imprimée sur le voucher, dans Remarks (« Operator ref. »).") : null)),
     h("div", { class: "grille-form compacte" }, champ(type === "location" ? tr("Date de départ") : tr("Date du service"), date), avecAlerte(champ(type === "location" ? tr("Heure de départ") : tr("Heure de pickup"), heure), alerteHeure), champ(type === "location" ? tr("Lieu de départ ou de livraison") : tr("Lieu de pickup"), lieu)),
     zonesPickup.noeud,
     blocRetour,

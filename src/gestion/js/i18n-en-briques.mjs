@@ -81,3 +81,6 @@ Object.assign(EN_BRIQUES, {
   "Nom, horaire, île": "Name, time, island",
   "Rechercher un tarif": "Search a rate",
 });
+Object.assign(EN_BRIQUES, {
+  "Un champ qui n'est coché dans aucun genre est demandé à toutes les réservations.": "A field ticked in no kind is asked on every booking.",
+});

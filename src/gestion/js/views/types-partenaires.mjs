@@ -4,15 +4,16 @@ import { h, modal, toast, confirmer } from "../ui.mjs";
 import { tr, pluriel, N_ } from "../i18n.mjs";
 import { estApporteur } from "../apporteurs-calc.mjs";
 import { chargerListesCss } from "./listes-css.mjs";
-import { typesPartenaires, nomType, typeDuPartenaire, nouvelleCleType, erreurTypes, categorieSelonType, LONGUEUR_NOM_TYPE, CLE_AUTRE } from "../types-partenaires-calc.mjs";
+import { typesPartenaires, nomType, typeDuPartenaire, nouvelleCleType, erreurTypes, suiviCategorie, LONGUEUR_NOM_TYPE, CLE_AUTRE } from "../types-partenaires-calc.mjs";
 
 // Enregistre la liste et fait suivre la mention technique des fiches dont le type a changé de nature.
 export async function enregistrerTypes(types, versionLue) {
+  const anciens = typesPartenaires(reglages());
   await enregistrerReglages({ ...reglages(), partenaires: { ...(reglages().partenaires || {}), types } }, versionLue);
   for (const p of [...etat.db.partenaires]) {
     if (estApporteur(p)) continue;
-    const categorie = categorieSelonType(p.categorie, typeDuPartenaire(p, types));
-    if (categorie !== (p.categorie || "")) await modifier("partenaires", p.id, { categorie });
+    const suivi = suiviCategorie(p, typeDuPartenaire(p, anciens), typeDuPartenaire(p, types));
+    if (suivi) await modifier("partenaires", p.id, suivi);
   }
 }
 

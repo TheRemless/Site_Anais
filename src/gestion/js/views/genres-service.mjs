@@ -5,7 +5,7 @@ import { h, champ, modal, toast, confirmer } from "../ui.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { FAMILLES, UNITES, libelleUnite } from "../partenaires-calc.mjs";
 import { TYPES_CHAMPS, actives, cleDepuisLibelle, choixDepuisTexte, erreursDefinition } from "../champs-calc.mjs";
-import { genresService, nouvelleCleGenre, erreurGenres, LONGUEUR_NOM_GENRE } from "../genres-service-calc.mjs";
+import { genresService, genresProposes, nouvelleCleGenre, erreurGenres, LONGUEUR_NOM_GENRE } from "../genres-service-calc.mjs";
 import { chargerChamps } from "./champs.mjs";
 import { chargerListesCss } from "./listes-css.mjs";
 
@@ -15,7 +15,10 @@ export async function ouvrirGenresService({ ajouter = false, apres = () => {} } 
   const versionLue = (etat.brut.reglages_maj || {})[etat.entiteId];
   const defs = await chargerChamps({ forcer: true });
   const champsReservation = actives(defs, "reservation");
-  const genres = genresService(reglages()).map((g) => ({ ...g, champs: [...g.champs], requis: [...g.requis] }));
+  const enregistres = genresService(reglages());
+  const genres = genresProposes(enregistres).map((g) => ({ ...g, champs: [...g.champs], requis: [...g.requis] }));
+  // Les genres supprimés restent gardés, avec leurs champs : sinon ces champs seraient demandés sur toutes les réservations.
+  const supprimes = enregistres.filter((g) => g.supprime);
   const imprimes = new Map(champsReservation.map((d) => [d.cle, !!d.sur_documents]));
   const neufs = []; // champs à créer à l'enregistrement
   const admin = estSuperAdmin();
@@ -89,10 +92,12 @@ export async function ouvrirGenresService({ ajouter = false, apres = () => {} } 
       h("h3", null, tr("Informations à demander à la réservation")),
       tousLesChamps().length ? null : h("p", { class: "vide-court" }, admin ? tr("Aucun champ pour l'instant : créez le premier.") : tr("Aucun champ pour l'instant. L'administratrice les crée.")),
       champs,
+      tousLesChamps().length ? h("p", { class: "aide" }, tr("Un champ qui n'est coché dans aucun genre est demandé à toutes les réservations.")) : null,
       admin ? nouveauChamp(g, () => dessiner(g.cle)) : null,
       h("button", { type: "button", class: "lien danger-texte", onclick: async () => {
         if (!(await confirmer(tr("Supprimer le genre « {nom} » ? Ses tarifs et réservations restent, sans genre.", { nom: g.nom || tr("Nouveau genre") }), tr("Supprimer"), true))) return;
         genres.splice(genres.indexOf(g), 1);
+        if (g.champs.length && g.cle !== cleAjoutee) supprimes.push({ ...g, supprime: true });
         dessiner();
       } }, tr("Supprimer ce genre")));
     boite.dataset.cle = g.cle;
@@ -118,13 +123,16 @@ export async function ouvrirGenresService({ ajouter = false, apres = () => {} } 
     if (refus) return (erreur.textContent = tr(refus));
     try {
       let ordre = Math.max(0, ...champsReservation.map((d) => d.ordre || 0));
-      for (const d of neufs) {
+      // Chaque champ créé quitte la file aussitôt : si la suite échoue, « Enregistrer » une seconde fois ne le recrée pas.
+      for (const d of [...neufs]) {
         if (!propres.some((g) => g.champs.includes(d.cle))) continue;
         const { neuf, ...def } = d;
-        await etat.store.enregistrerChamp({ ...def, ordre: (ordre += 10), obligatoire: false, sur_documents: !!imprimes.get(d.cle) });
+        const cree = await etat.store.enregistrerChamp({ ...def, ordre: (ordre += 10), obligatoire: false, sur_documents: !!imprimes.get(d.cle) });
+        neufs.splice(neufs.indexOf(d), 1);
+        champsReservation.push({ ...def, ...(cree || {}), sur_documents: !!imprimes.get(d.cle) });
       }
       for (const d of champsReservation) if (!!d.sur_documents !== !!imprimes.get(d.cle)) await etat.store.enregistrerChamp({ id: d.id, sur_documents: !!imprimes.get(d.cle) });
-      await enregistrerReglages({ ...reglages(), genres_service: propres }, versionLue);
+      await enregistrerReglages({ ...reglages(), genres_service: [...propres, ...supprimes] }, versionLue);
       await chargerChamps({ forcer: true });
     } catch (err) {
       return (erreur.textContent = tr("Enregistrement impossible : {message}", { message: err.message }));

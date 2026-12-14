@@ -34,11 +34,18 @@ test("les noms sont obligatoires et uniques", async () => {
   assert.match(t.nouvelleCleType([]), /^t_[a-z0-9]{6}$/);
 });
 
-test("un type de la route garde le voucher de transfert et le message au chauffeur ; le quitter retire la mention", async () => {
+test("la mention technique ne bouge que si le type change de nature, et ce qu'elle remplace revient", async () => {
   const t = await charger();
   const route = { route: true };
-  assert.equal(t.categorieSelonType("", route), t.CATEGORIE_ROUTE);
-  assert.equal(t.categorieSelonType("Ferries, speedboats and transfers", route), "Ferries, speedboats and transfers");
-  assert.equal(t.categorieSelonType(t.CATEGORIE_ROUTE, { route: false }), "");
-  assert.equal(t.categorieSelonType("Boat tour", { route: false }), "Boat tour");
+  const autre = { route: false };
+  // Réenregistrer sans changer de nature ne touche à rien, même une fiche de la route rangée dans « Autres ».
+  assert.equal(t.suiviCategorie({ categorie: t.CATEGORIE_ROUTE }, autre, autre), null);
+  assert.equal(t.suiviCategorie({ categorie: "Ferries and speedboats" }, route, route), null);
+  assert.deepEqual(t.suiviCategorie({ categorie: "", contact: {} }, null, route), { categorie: t.CATEGORIE_ROUTE, contact: {} });
+  assert.equal(t.suiviCategorie({ categorie: "Ferries, speedboats and transfers" }, autre, route), null);
+  const aller = t.suiviCategorie({ categorie: "Boat tour", contact: { web: "x" } }, autre, route);
+  assert.deepEqual(aller, { categorie: t.CATEGORIE_ROUTE, contact: { web: "x", categorie_avant: "Boat tour" } });
+  assert.deepEqual(t.suiviCategorie(aller, route, autre), { categorie: "Boat tour", contact: { web: "x" } });
+  assert.deepEqual(t.suiviCategorie({ categorie: t.CATEGORIE_ROUTE, contact: {} }, route, autre), { categorie: "", contact: {} });
+  assert.equal(t.suiviCategorie({ categorie: "Taxi", contact: {} }, route, autre), null);
 });

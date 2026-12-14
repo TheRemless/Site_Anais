@@ -28,8 +28,8 @@ import { etatContratCalc } from "../contrat-calc.mjs";
 import { ficheCorrespond, recherchePartenaire } from "../dossiers-recherche-calc.mjs";
 import { dateFinService } from "../operations-calc.mjs";
 import { chargerListesCss } from "./listes-css.mjs";
-import { genresService } from "../genres-service-calc.mjs";
-import { typesPartenaires, nomType, typeDuPartenaire, zoneDe, zonesDe, memeZone, nouvelleCleType, categorieSelonType, LONGUEUR_NOM_TYPE } from "../types-partenaires-calc.mjs";
+import { genresService, genresProposes } from "../genres-service-calc.mjs";
+import { typesPartenaires, nomType, typeDuPartenaire, zoneDe, zonesDe, memeZone, nouvelleCleType, suiviCategorie, LONGUEUR_NOM_TYPE } from "../types-partenaires-calc.mjs";
 import { copier } from "./copier.mjs";
 import { blocBanque } from "./banque-partenaire.mjs";
 
@@ -626,7 +626,9 @@ async function reserverChez(p, apres) {
         const d = dossiers.find((x) => x.id === choix.value);
         if (!d) return erreurChamp(choix, tr("Choisissez le dossier."));
         fermer();
-        const suite = modal(tr("Nouvelle réservation"), formulaireReservation({ dossier_id: d.id, partenaire_id: p.id, date_service: d.date_depart || "" }, () => (suite(), apres())), { brouillon: `reservation-nouvelle:${d.id}` });
+        const formulaire = formulaireReservation({ dossier_id: d.id, partenaire_id: p.id, date_service: d.date_depart || "" }, () => (suite(), apres()));
+        formulaire.querySelector("#r-part").dispatchEvent(new Event("change"));
+        const suite = modal(tr("Nouvelle réservation"), formulaire, { brouillon: `reservation-nouvelle:${d.id}:${p.id}` });
       },
     },
     champ(tr("Dossier"), choix),
@@ -719,15 +721,16 @@ export function formulairePartenaire(p, apres) {
         const telephones = tels.valeurs().filter((t) => t.numero || t.libelle);
         if (telephones.some((t) => !t.numero)) return (erreur.textContent = tr("Un numéro de téléphone est vide : remplissez-le ou retirez la ligne."));
         // « Nouveau type… » : il entre dans la liste de l'agence avant la fiche.
-        let listeTypes = types;
+        const actuels = typesPartenaires(reglages());
+        let listeTypes = actuels;
         let cleType = groupe.value;
         if (cleType === NOUVEAU) {
           const nomType_ = nomNouveau.value.trim();
           if (!nomType_) return erreurChamp(nomNouveau, tr("Donnez un nom au type."));
-          const deja = types.find((t) => nomType(t).toLowerCase() === nomType_.toLowerCase());
-          cleType = deja ? deja.cle : nouvelleCleType(types);
+          const deja = actuels.find((t) => nomType(t).toLowerCase() === nomType_.toLowerCase());
+          cleType = deja ? deja.cle : nouvelleCleType(actuels);
           if (!deja) {
-            listeTypes = [...types.slice(0, -1), { cle: cleType, nom: nomType_, route: false }, types[types.length - 1]];
+            listeTypes = [...actuels.slice(0, -1), { cle: cleType, nom: nomType_, route: false }, actuels[actuels.length - 1]];
             try {
               await (await import("./types-partenaires.mjs")).enregistrerTypes(listeTypes);
             } catch (err) {
@@ -736,13 +739,15 @@ export function formulairePartenaire(p, apres) {
           }
         }
         const estUnApporteur = !!(apporteur && apporteur.checked);
+        const base = estApporteur(p) ? { ...p, categorie: "" } : p;
+        const suivi = estUnApporteur ? null : suiviCategorie(base, p.id ? typeDuPartenaire(p, listeTypes) : null, listeTypes.find((t) => t.cle === cleType));
         const valeurs = {
           nom: nom.value.trim(),
           nom_thai: nomThai.value.trim(),
           groupe: cleType,
-          categorie: estUnApporteur ? CATEGORIE_APPORTEUR : categorieSelonType(estApporteur(p) ? "" : p.categorie, listeTypes.find((t) => t.cle === cleType)),
+          categorie: estUnApporteur ? CATEGORIE_APPORTEUR : suivi ? suivi.categorie : base.categorie || "",
           role: role.value.trim(),
-          contact: { ...c, zone: zone.value.trim(), personne: personne.value.trim(), telephones, emails: emails.value.split(",").map((x) => x.trim()).filter(Boolean), line: line.value.trim(), web: web.value.trim(), adresse: adresse.value.trim(), embarcadere: embarcadere.value.trim(), licence: licence.value.trim() },
+          contact: { ...(suivi ? suivi.contact : c), zone: zone.value.trim(), personne: personne.value.trim(), telephones, emails: emails.value.split(",").map((x) => x.trim()).filter(Boolean), line: line.value.trim(), web: web.value.trim(), adresse: adresse.value.trim(), embarcadere: embarcadere.value.trim(), licence: licence.value.trim() },
           // Taxi : le client paie toujours le chauffeur, le menu n'y est pas montré et le mode enregistré ne change pas (audit n° 55).
           regles: { ...r, mode_reglement: taxi ? r.mode_reglement : mode.value === SUR_PLACE ? SUR_PLACE : undefined, annulation: annulation.value.trim(), enfants: lignesVers(enfants.value), checkin: lignesVers(checkin.value), checkin_voucher: taxi ? r.checkin_voucher || "" : checkinVoucher.value.trim(), checkin_voucher_fr: taxi ? r.checkin_voucher_fr : checkinVoucherFr.value.trim() || undefined, checkin_passeport_fr: taxi ? r.checkin_passeport_fr : checkinPasseportFr.value.trim() || undefined },
           contrat: { ...ct, statut: statut.value.trim(), saison: saison.value.trim(), validite: validite.value.trim(), etat: etatC.value || undefined, fin: fin.value || null, documents: documents.value.split(",").map((x) => x.trim()).filter(Boolean) },
@@ -927,8 +932,8 @@ export function formulairePrestation(x, apres, options = {}) {
   const NOUVEAU_GENRE = "__nouveau";
   const selGenre = h("select", { id: "x-genre" });
   const remplirGenres = (cle) => {
-    selGenre.replaceChildren(h("option", { value: "" }, tr("Aucun genre particulier")), ...genresService(reglages()).map((g) => h("option", { value: g.cle }, g.nom)), ...(peut("reglages.ecrire") ? [h("option", { value: NOUVEAU_GENRE }, tr("Nouveau genre…"))] : []));
-    selGenre.value = genresService(reglages()).some((g) => g.cle === cle) ? cle : "";
+    selGenre.replaceChildren(h("option", { value: "" }, tr("Aucun genre particulier")), ...genresProposes(genresService(reglages())).map((g) => h("option", { value: g.cle }, g.nom)), ...(peut("reglages.ecrire") ? [h("option", { value: NOUVEAU_GENRE }, tr("Nouveau genre…"))] : []));
+    selGenre.value = genresProposes(genresService(reglages())).some((g) => g.cle === cle) ? cle : "";
   };
   remplirGenres(d.genre || "");
   let genreAvant = selGenre.value;

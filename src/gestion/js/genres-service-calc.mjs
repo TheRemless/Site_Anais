@@ -13,15 +13,18 @@ const normaliser = (t) => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "
 const cles = (l) => [...new Set((Array.isArray(l) ? l : []).filter((c) => typeof c === "string" && c))];
 const rempli = (v) => v !== null && v !== undefined && !(typeof v === "string" && v.trim() === "");
 
+// La liste gardée, genres supprimés compris (marqués `supprime`) : ils retiennent leurs champs. Pour proposer un genre : genresProposes().
 export function genresService(reglages) {
   const vus = new Set();
   return (Array.isArray((reglages || {}).genres_service) ? reglages.genres_service : [])
     .filter((g) => g && CLE.test(g.cle) && String(g.nom || "").trim() && !vus.has(g.cle) && vus.add(g.cle))
     .map((g) => {
       const champs = cles(g.champs);
-      return { cle: g.cle, nom: String(g.nom).trim(), base: FAMILLES_DE_BASE.includes(g.base) ? g.base : "autre", unite: String(g.unite ?? "pp"), champs, requis: cles(g.requis).filter((c) => champs.includes(c)) };
+      return { cle: g.cle, nom: String(g.nom).trim(), base: FAMILLES_DE_BASE.includes(g.base) ? g.base : "autre", unite: String(g.unite ?? "pp"), champs, requis: cles(g.requis).filter((c) => champs.includes(c)), ...(g.supprime ? { supprime: true } : {}) };
     });
 }
+
+export const genresProposes = (genres) => genres.filter((g) => !g.supprime);
 
 export function nouvelleCleGenre(genres, hasard = Math.random) {
   for (;;) {
@@ -43,12 +46,12 @@ export function erreurGenres(genres) {
 export function genreDeService(genres, reservation, prestation) {
   const choisi = (((reservation || {}).details) || {}).genre;
   const cle = choisi || (((prestation || {}).details) || {}).genre || "";
-  return genres.find((g) => g.cle === cle) || null;
+  return genres.find((g) => g.cle === cle && !g.supprime) || null;
 }
 
 // Un champ rattaché à un genre ne se montre que pour lui ; un champ rattaché à aucun genre reste demandé partout, comme avant.
 // Une valeur déjà saisie ne se cache jamais.
-export const champVisible = (def, genres, genre, valeur) => rempli(valeur) || !genres.some((g) => g.champs.includes(def.cle)) || !!(genre && genre.champs.includes(def.cle));
+export const champVisible = (def, genres, genre, valeur) => rempli(valeur) || !!def.obligatoire || !genres.some((g) => g.champs.includes(def.cle)) || !!(genre && genre.champs.includes(def.cle));
 export const champRequis = (def, genre) => !!def.obligatoire || !!(genre && genre.requis.includes(def.cle));
 export const manquantsDuGenre = (defs, genres, genre, champs = {}) => defs.filter((d) => champVisible(d, genres, genre, champs[d.cle]) && champRequis(d, genre) && !rempli(champs[d.cle]));
 

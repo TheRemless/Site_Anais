@@ -772,7 +772,7 @@ export async function vueBanque({ integre = null } = {}) {
       return a.noeud;
     }
     const c = { noeud: contenuPanneau(m), signature: signature(m), lecture, sale: false };
-    const marquer = (e) => e.isTrusted && e.target.closest && e.target.closest(".banque-expliquer, .banque-phrase-form") && (c.sale = true);
+    const marquer = (e) => (e.isTrusted || e.choixPersonne) && e.target.closest && e.target.closest(".banque-expliquer, .banque-phrase-form") && (c.sale = true);
     c.noeud.addEventListener("input", marquer);
     c.noeud.addEventListener("change", marquer);
     panneaux.set(m.id, c);
