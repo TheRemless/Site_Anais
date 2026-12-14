@@ -115,8 +115,9 @@ function formulaireClient(client, apres, { ouvrirExistant = null } = {}) {
     formulaire.classList.add("lecture-seule");
     formulaire.prepend(h("p", { class: "aide" }, tr("Lecture seule : votre rôle ne permet pas de modifier les clients.")));
   }
-  // Les réglages de l'agence sur ce formulaire (« Personnaliser »), avant de noter l'état de départ.
-  appliquerFormulaire("client", formulaire, { nouveau: !client.id, lien: modifiable });
+  // Les réglages de l'agence sur ce formulaire (« Personnaliser »), avant de noter l'état de départ. Jamais sur la fiche partagée d'une autre
+  // entreprise : ses champs masqués et obligatoires ne sont pas ceux d'ici.
+  if (!etrangere) appliquerFormulaire("client", formulaire, { nouveau: !client.id, lien: modifiable });
   // Quelque chose a-t-il changé depuis l'ouverture ? Les champs de la fiche d'un côté, ceux de l'agence (posés ensuite) de l'autre.
   const saisie = () => JSON.stringify([civ, prenom, nom, tel, email, adresse, chambre, notes].map((x) => x.value));
   const depart = saisie();

@@ -4,7 +4,7 @@
 import { etat, reglages, peut, moduleActif, modeTaxi, modeExcursions, enregistrerReglages, resumes, naviguer, poserGarde, entiteActive } from "../etat.mjs";
 import { h, champ, modal, confirmer, toast, icone } from "../ui.mjs";
 import { tr, N_ } from "../i18n.mjs";
-import { STATUTS } from "../calc.mjs";
+import { STATUTS, CHEZ_NOUS, SUR_PLACE } from "../calc.mjs";
 import { STATUTS_RESERVATION } from "../operations-calc.mjs";
 import { STATUTS_DEMANDE } from "../demandes-site-calc.mjs";
 import { FAMILLES, UNITES, libelleUnite } from "../partenaires-calc.mjs";
@@ -408,7 +408,7 @@ function choixDe(form, cle) {
   const listes = r.listes || {};
   if (cle === "civilite") return (listes.civilites || []).map((x) => [x, tr(x)]);
   if (cle === "type") return typesPartenaires(r).map((t) => [t.cle, nomType(t)]);
-  if (cle === "reglement") return [["chez_nous", tr("Chez nous : le client règle l'agence")], ["sur_place", tr("Sur place : le client paie le prestataire")]];
+  if (cle === "reglement") return [[CHEZ_NOUS, tr("Chez nous : le client règle l'agence")], [SUR_PLACE, tr("Sur place : le client paie le prestataire")]];
   if (cle === "famille") return FAMILLES.map(([v, l]) => [v, tr(l)]);
   if (cle === "unite") return Object.keys(UNITES).filter(Boolean).map((k) => [k, libelleUnite(k)]);
   if (cle === "pays") return (listes.pays || []).map((x) => [x, x]);

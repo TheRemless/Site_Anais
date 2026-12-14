@@ -19,6 +19,7 @@ export const EN_ECRANS = {
   "La famille range les tarifs et choisit le voucher.": "The family sorts the rates and picks the voucher.",
   "C'est le nom imprimé au client.": "It is the name printed for the client.",
   "Nécessaire aux marges.": "Needed for margins.",
+  "Le catalogue, les prix et le voucher en dépendent.": "The catalogue, prices and voucher depend on it.",
   "Numéro du dossier": "File number",
   "Chaque dossier a son numéro.": "Every file has its number.",
   "Pays ou destination": "Country or destination",

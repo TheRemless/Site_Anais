@@ -9,7 +9,8 @@ import { FORMULAIRES } from "../ecrans-formulaires-calc.mjs";
 const regles = (form) => ((lireEntreprise().formulaires || {})[form]) || {};
 const trouver = (racine, ids) => ids.map((id) => racine.querySelector(`#${id}`)).find(Boolean) || null;
 const boiteDe = (controle) => controle.closest(".champ, label.case") || controle.parentElement;
-const etiquetteDe = (boite) => (boite.tagName === "LABEL" ? null : boite.querySelector(":scope > label, :scope > .etiquette, label"));
+const enfantDe = (boite, test) => [...boite.children].find(test);
+const etiquetteDe = (boite) => (boite.tagName === "LABEL" ? null : enfantDe(boite, (x) => x.tagName === "LABEL" || x.classList.contains("etiquette")) || boite.querySelector("label"));
 const vide = (controle, def) => {
   if (controle.type === "checkbox") return !controle.checked;
   const v = String(controle.value ?? "").trim();
@@ -31,9 +32,10 @@ function poserDefaut(controle, def, valeur) {
   controle.dispatchEvent(new Event("change"));
 }
 
-// Rend { verifier() } : faux, la raison sous le champ, quand un champ rendu obligatoire est vide. `fournis` : les champs que l'appelant a déjà
-// choisis (la famille de l'onglet ouvert), qu'aucune valeur de départ ne remplace.
-export function appliquerFormulaire(form, racine, { nouveau = false, lien = true, fournis = [] } = {}) {
+// Rend { verifier() } : faux, la raison sous le champ, quand un champ rendu obligatoire est vide. `fournis` : les champs que l'appelant apporte
+// (champsFournis), qu'aucune valeur de départ ne remplace. `defauts: false` : aucune valeur de départ (carte de l'Assistant, ce qui a été validé
+// s'écrit tel quel). `exiger: false` : formulaire envoyé sans être montré, personne ne peut remplir un champ obligatoire.
+export function appliquerFormulaire(form, racine, { nouveau = false, lien = true, fournis = [], defauts = true, exiger = true } = {}) {
   const champs = (FORMULAIRES[form] || { champs: [] }).champs;
   const vus = new WeakMap(); // contrôle → portait une valeur à l'ouverture
   const poses = []; // ce qu'il faut défaire avant de réappliquer un réglage changé
@@ -45,7 +47,7 @@ export function appliquerFormulaire(form, racine, { nouveau = false, lien = true
       const controle = trouver(racine, def.ids);
       if (!controle) continue;
       if (!vus.has(controle)) {
-        if (nouveau && r && r.defaut !== undefined && !fournis.includes(def.cle)) poserDefaut(controle, def, String(r.defaut));
+        if (nouveau && defauts && r && r.defaut !== undefined && !fournis.includes(def.cle)) poserDefaut(controle, def, String(r.defaut));
         // Fiche existante : toute valeur compte. Nouvelle fiche : seulement ce qui arrive prérempli.
         const porte = nouveau ? (controle.tagName === "SELECT" ? controle.selectedIndex > 0 && !vide(controle, def) : !vide(controle, def) && String(controle.value) !== def.initial) : !vide(controle, def);
         vus.set(controle, porte);
@@ -65,7 +67,7 @@ export function appliquerFormulaire(form, racine, { nouveau = false, lien = true
       }
       if (r.masque && !def.fixe) {
         if (vus.get(controle)) {
-          if (!boite.querySelector(":scope > .ec-rempli")) {
+          if (!enfantDe(boite, (x) => x.classList.contains("ec-rempli"))) {
             const note = h("p", { class: "aide ec-rempli" }, tr("Champ masqué dans vos réglages, montré parce qu'il est rempli ici."));
             boite.append(note);
             poses.push(() => note.remove());
@@ -75,7 +77,7 @@ export function appliquerFormulaire(form, racine, { nouveau = false, lien = true
           boite.dataset.ecranMasque = def.cle;
           poses.push(() => ((boite.style.display = ""), delete boite.dataset.ecranMasque));
         }
-      } else if (r.requis) controle.setAttribute("aria-required", "true");
+      } else if (r.requis && exiger) controle.setAttribute("aria-required", "true");
     }
     // Un intertitre dont tous les champs sont masqués disparaît avec eux.
     for (const titre of racine.querySelectorAll("h3")) {
@@ -87,7 +89,7 @@ export function appliquerFormulaire(form, racine, { nouveau = false, lien = true
   };
 
   const verifier = () => {
-    const reglage = regles(form);
+    const reglage = exiger ? regles(form) : {};
     let premier = null;
     for (const def of champs) {
       const r = reglage[def.cle];

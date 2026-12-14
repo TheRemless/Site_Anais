@@ -2767,7 +2767,7 @@ const remarquesCarte = (s) => {
         if (retour && !retour.ok) toast(tr("L'aller est ajouté, pas le retour ({motif}) : ajoutez-le depuis le dossier.", { motif: String(retour.motif).replace(/[.\s]+$/, "") }), true);
         else toast(tr("Service ajouté au dossier."));
         await noterReussite(c, { ok: true, reservation: res });
-      }, { avantEnregistrer: avantFenetre(c) }), { ferme: () => (rendreSiRien(c)(), revenir()) });
+      }, { carte: true, avantEnregistrer: avantFenetre(c) }), { ferme: () => (rendreSiRien(c)(), revenir()) });
       return true;
     });
   }

@@ -38,6 +38,7 @@ import { copier } from "./copier.mjs";
 import { doublonsPartenaire } from "../fusion-partenaires-calc.mjs";
 import { blocBanque } from "./banque-partenaire.mjs";
 import { appliquerFormulaire } from "./ecrans-formulaires.mjs";
+import { champsFournis } from "../ecrans-formulaires-calc.mjs";
 import { colonnesDe, colonnesChoisies, triDeDepart } from "../ecrans-listes-calc.mjs";
 import { contexteListes, cleListe, barreVues, vueSelonAdresse, quandChampsPrets, texteCourt } from "./ecrans-listes.mjs";
 
@@ -913,7 +914,7 @@ export function formulairePartenaire(p, apres) {
     erreur,
     h("div", { class: "actions" }, h("button", { class: "principal", type: "submit" }, tr("Enregistrer")))
   );
-  appliquerFormulaire("partenaire", noeud, { nouveau: !p.id });
+  appliquerFormulaire("partenaire", noeud, { nouveau: !p.id, fournis: champsFournis("partenaire", p) });
   return noeud;
 }
 
@@ -1353,7 +1354,7 @@ export function formulairePrestation(x, apres, options = {}) {
       h("button", { class: "principal", type: "submit" }, tr("Enregistrer"))
     )
   );
-  ecran = appliquerFormulaire("tarif", noeud, { nouveau: !x.id && !options.copie, fournis: x.famille ? ["famille"] : [] });
+  ecran = appliquerFormulaire("tarif", noeud, { nouveau: !x.id && !options.copie, fournis: champsFournis("tarif", x) });
   for (const c of montants) if (c.parentNode && !c.readOnly) montrerCompris(c, () => reglages().devise, lireMontant);
   return noeud;
 }

@@ -51,6 +51,7 @@ import { oublierPartiel } from "../encaisser-calc.mjs";
 import { blocOptionsReservation } from "./options-reservation.mjs";
 import { statutRenomme } from "../ecrans-calc.mjs";
 import { appliquerFormulaire } from "./ecrans-formulaires.mjs";
+import { champsFournis } from "../ecrans-formulaires-calc.mjs";
 import { extrasChoisis } from "../ecrans-listes-calc.mjs";
 import { contexteListes, cleListe, barreVues, vueSelonAdresse, quandChampsPrets, texteCourt } from "./ecrans-listes.mjs";
 
@@ -511,7 +512,8 @@ const arbitrerReservation = (r) => ({ conflits, courante, par }) =>
 const petitsDe = (r) => (Number(((r && r.personnes) || {}).enfants) || 0) + (Number(((r && r.personnes) || {}).bebes) || 0);
 export const siegesExiges = (base, petits) => !(base && base.id) || petits !== petitsDe(base) || siegesChoisis(siegesLus((base && base.details) || {}));
 // `avantEnregistrer()` (carte de l'Assistant, migration 133) : rend le motif d'arrêt juste avant d'écrire (carte reprise ailleurs), ou null.
-export function formulaireReservation(r, apres, { base = r, avantEnregistrer = null } = {}) {
+// `carte` : la réservation vient d'une carte de l'Assistant, aucune valeur de départ. `cachee` : envoyée sans être montrée (enregistrerReservation).
+export function formulaireReservation(r, apres, { base = r, avantEnregistrer = null, carte = false, cachee = false } = {}) {
   const nets = voitNets() && peut("dossiers.ecrire");
   const n = r.id && nets ? netReservation(r) : null;
   const p = r.personnes || {};
@@ -1103,7 +1105,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     majCompris = () => majs.forEach((f) => f());
   });
   // Les réglages de l'agence sur ce formulaire (« Personnaliser »).
-  appliquerFormulaire("reservation", formulaire, { nouveau: !r.id });
+  appliquerFormulaire("reservation", formulaire, { nouveau: !r.id, fournis: champsFournis("reservation", r), defauts: !carte, exiger: !cachee, lien: !cachee });
   return formulaire;
 }
 
