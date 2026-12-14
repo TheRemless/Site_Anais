@@ -26,6 +26,8 @@ const GROUPES = {
   taxi: N_("Confirmation de réservation"),
   fiduciaire: N_("Fiduciaire"),
   textes_thai: N_("Textes thaïs de l'écran simple"),
+  partenaires: N_("Partenaires"),
+  catalogue: N_("Genres de service"),
 };
 export const nomGroupe = (cle) => GROUPES[cle] || cle;
 

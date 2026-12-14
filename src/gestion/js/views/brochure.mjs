@@ -15,7 +15,7 @@ import { tr, N_, pluriel } from "../i18n.mjs";
 import { montrerCompris, refuserMontant, refusMontant } from "./champ-montant.mjs";
 import { lireMontant } from "../montant-calc.mjs";
 import { DROITS_BROCHURE, comparerBrochure, changerCible, compter, planBrochure, ciblesPossibles, phraseAgeEnfant, memePartenaire, signauxLigne, completerLigne, fichePartenaireDepuisBrochure, masquerNets, texteSurLigne } from "../brochure-calc.mjs";
-import { GROUPES } from "./partenaires.mjs";
+import { typesPartenaires, nomType, typeDuPartenaire, zoneDe } from "../types-partenaires-calc.mjs";
 import { messageErreur } from "./assistant-demande.mjs";
 import { preparer, tailleTexte, erreurFichier, LIMITES } from "../pieces-jointes.mjs";
 
@@ -509,13 +509,12 @@ function ecranBrochure(p, { aEcrit, fini, depuisAgent = null }) {
 function nouveauPartenaire(b, cree) {
   const fiche = fichePartenaireDepuisBrochure(b, etat.db.partenaires || []);
   const c = fiche.contact;
-  const groupe = (GROUPES.find(([v]) => v === fiche.groupe) || [])[1];
   const tels = c.telephones.map((t) => [t.numero, t.libelle ? ` (${t.libelle})` : "", t.whatsapp ? ", WhatsApp" : "", t.line ? ", LINE" : ""].join(""));
   const lus = [
     [N_("Nom"), fiche.nom],
     [N_("Nom imprimé"), b.partenaire_lu !== fiche.nom ? b.partenaire_lu : ""],
     [N_("Nom en thaï"), fiche.nom_thai],
-    [N_("Catégorie"), [fiche.categorie, groupe ? tr(groupe) : ""].filter(Boolean).join(" · ")],
+    [N_("Type"), [nomType(typeDuPartenaire(fiche, typesPartenaires(reglages()))), zoneDe(fiche)].filter(Boolean).join(" · ")],
     [N_("Point de départ"), c.embarcadere],
     [N_("Téléphone"), tels.join("\n")],
     [N_("E-mail"), (c.emails || []).join(", ")],

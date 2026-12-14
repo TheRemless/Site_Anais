@@ -22,3 +22,5 @@
 .liste-fond.feuille .liste-panneau { position: static; height: min(80dvh, calc(var(--vv, 100dvh) - 8px)); border-width: 0; border-radius: var(--rayon-carte) var(--rayon-carte) 0 0; padding-bottom: env(safe-area-inset-bottom); }
 .liste-tete { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px 0; }
 .liste-fermer { min-width: var(--cible); min-height: var(--cible); margin: 0; }
+.liste-choix [role="option"] { flex-wrap: wrap; column-gap: 8px; }
+.liste-choix [role="option"] small { color: var(--texte-2); font-size: var(--texte-xs); font-weight: 400; }

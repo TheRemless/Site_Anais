@@ -28,16 +28,9 @@ import { etatContratCalc } from "../contrat-calc.mjs";
 import { ficheCorrespond, recherchePartenaire } from "../dossiers-recherche-calc.mjs";
 import { dateFinService } from "../operations-calc.mjs";
 import { chargerListesCss } from "./listes-css.mjs";
+import { typesPartenaires, nomType, typeDuPartenaire, zoneDe, zonesDe, memeZone, nouvelleCleType, categorieSelonType, LONGUEUR_NOM_TYPE } from "../types-partenaires-calc.mjs";
 import { copier } from "./copier.mjs";
 import { blocBanque } from "./banque-partenaire.mjs";
-
-export const GROUPES = [
-  ["mer", N_("Bateaux et excursions en mer")],
-  ["activite", N_("Activités et expériences")],
-  ["location", N_("Locations")],
-  ["transport", N_("Transferts et taxis")],
-  ["autre", N_("Autres")],
-];
 
 export { prix, voitNets };
 // Nets et marges des tarifs : jamais en Taxi, où le chauffeur n'est pas payé par l'agence et aucun tarif n'a de net.
@@ -109,7 +102,29 @@ export function listePartenaires() {
   const nbMasques = etat.db.partenaires.filter((p) => p.actif === false).length;
   const masques = h("input", { id: "voir-masques", type: "checkbox", checked: params.get("masques") === "1", onchange: () => dessiner() });
   const caseMasques = () => (nbMasques ? h("label", { class: "case lst-masques", for: "voir-masques" }, masques, pluriel(nbMasques, N_("Afficher le partenaire masqué ({n})"), N_("Afficher les partenaires masqués ({n})"))) : null);
-  const trouve = (p) => ficheCorrespond(recherchePartenaire(p, (n) => chiffres(n, { thaiLocal: true })), texte);
+  const types = typesPartenaires(reglages());
+  let filtreType = types.some((t) => t.cle === params.get("type")) ? params.get("type") : "";
+  let filtreZone = params.get("zone") || "";
+  const trouve = (p) => {
+    const fond = recherchePartenaire(p, (n) => chiffres(n, { thaiLocal: true }));
+    return (!filtreType || typeDuPartenaire(p, types).cle === filtreType) && (!filtreZone || memeZone(p, filtreZone)) && ficheCorrespond({ ...fond, textes: [...fond.textes, zoneDe(p), nomType(typeDuPartenaire(p, types))] }, texte);
+  };
+  const filtre = (id, libelle, tous, options, valeur, choisir) => {
+    // Les deux séries (téléphone, bureau) portent la même valeur.
+    const s = h("select", { id, "aria-label": libelle, onchange: () => (choisir(s.value), dessiner()) }, h("option", { value: "" }, tous), options.map(([v, l]) => h("option", { value: v }, l)));
+    s.value = valeur;
+    return s;
+  };
+  // Un filtre ne paraît que s'il sépare quelque chose : au moins deux types ou deux zones parmi les partenaires.
+  const filtres = (suffixe = "") => {
+    const vus = new Set(etat.db.partenaires.map((p) => typeDuPartenaire(p, types).cle));
+    const zones = zonesDe(etat.db.partenaires);
+    return [
+      vus.size > 1 ? filtre(`pf-type${suffixe}`, tr("Type de partenaire"), tr("Tous les types"), types.filter((t) => vus.has(t.cle)).map((t) => [t.cle, nomType(t)]), filtreType, (v) => (filtreType = v)) : null,
+      zones.length > 1 ? filtre(`pf-zone${suffixe}`, tr("Zone"), tr("Toutes les zones"), zones.map((z) => [z, z]), zones.find((z) => z === filtreZone) || "", (v) => (filtreZone = v)) : null,
+    ].filter(Boolean);
+  };
+  const reglerTypes = () => (peut("reglages.ecrire") && peut("partenaires.ecrire") ? h("button", { class: "secondaire petit", type: "button", onclick: async () => (await import("./types-partenaires.mjs")).ouvrirTypesPartenaires(() => naviguer(location.hash)) }, tr("Types")) : null);
   const cherche = (id) => champCherche({ id, valeur: texte, placeholder: tr("Nom, personne, téléphone"), libelle: tr("Rechercher un partenaire"), surSaisie: (v) => ((texte = v), dessiner()) });
   const aVenir = new Map([...servicesAVenir()].map(([id, x]) => [id, x.actifs]));
   // Le dû à chaque partenaire, lu après l'affichage (même calcul que « Payer » de la fiche), pour qui voit les nets, jamais en Taxi.
@@ -148,15 +163,18 @@ export function listePartenaires() {
   const pied = h("div", { class: "lst-pied", role: "status" });
   // Créé une fois : redessiner la liste à chaque lettre ne doit pas faire perdre le champ (et le clavier) au téléphone.
   const chercheTel = cherche("rech-partenaires-tel");
+  const filtresTel = h("div", { class: "lst-filtres-types tel" }, ...filtres("-tel"), reglerTypes());
   function dessiner() {
     const u = new URLSearchParams();
     if (texte) u.set("q", texte);
     if (masques.checked) u.set("masques", "1");
+    if (filtreType) u.set("type", filtreType);
+    if (filtreZone) u.set("zone", filtreZone);
     history.replaceState(null, "", `#/partenaires${u.toString() ? `?${u}` : ""}`);
     corps.replaceChildren();
     const tous = etat.db.partenaires.filter((p) => masques.checked || p.actif !== false).sort((a, b) => (a.ordre || 0) - (b.ordre || 0) || a.nom.localeCompare(b.nom));
     const visibles = tri.trier(tous.filter(trouve));
-    outils.replaceChildren(h("div", { class: "lst-rangee seul" }, chercheTel, nouveau()), h("div", { class: "lst-somme" }, ...resume(visibles)));
+    outils.replaceChildren(h("div", { class: "lst-rangee seul" }, chercheTel, nouveau()), filtresTel, h("div", { class: "lst-somme" }, ...resume(visibles)));
     pied.replaceChildren(...resume(visibles));
     // La recherche ne trouve qu'un partenaire masqué : on le dit, plutôt que « aucun partenaire ».
     const masquesTrouves = masques.checked ? 0 : etat.db.partenaires.filter((p) => p.actif === false && trouve(p)).length;
@@ -170,15 +188,15 @@ export function listePartenaires() {
       );
       return;
     }
-    const groupes = tri.actif() ? [[null, visibles]] : GROUPES.map(([code, titre]) => [titre, visibles.filter((p) => (p.groupe || "autre") === code || (!GROUPES.some(([c]) => c === p.groupe) && code === "autre"))]).filter(([, l]) => l.length);
+    const groupes = tri.actif() ? [[null, visibles]] : types.map((t) => [nomType(t), visibles.filter((p) => typeDuPartenaire(p, types).cle === t.cle)]).filter(([, l]) => l.length);
     const infos = (p) => {
       const n = etat.db.prestations.filter((x) => x.partenaire_id === p.id && x.actif !== false).length;
       const t = etat.db.trajets.filter((x) => x.partenaire_id === p.id && x.actif !== false).length;
-      return { n, t, tel: ((p.contact || {}).telephones || [])[0], masque: p.actif === false, compte: [n ? pluriel(n, N_("{n} tarif"), N_("{n} tarifs")) : "", t ? pluriel(t, N_("{n} trajet"), N_("{n} trajets")) : ""].filter(Boolean).join(", "), sous: estApporteur(p) ? [p.role, libelleCategorie(p)].filter(Boolean).join(" · ") : p.role || p.categorie, contrat: modeTaxi() || p.actif === false ? null : estApporteur(p) ? h("span", { class: "tag" }, tr("Apporteur")) : etatContrat(p), du: du && du.par.get(p.id), duVenir: du && du.venir.get(p.id) };
+      return { n, t, tel: ((p.contact || {}).telephones || [])[0], masque: p.actif === false, compte: [n ? pluriel(n, N_("{n} tarif"), N_("{n} tarifs")) : "", t ? pluriel(t, N_("{n} trajet"), N_("{n} trajets")) : ""].filter(Boolean).join(", "), sous: estApporteur(p) ? [p.role, libelleCategorie(p)].filter(Boolean).join(" · ") : [p.role, zoneDe(p)].filter(Boolean).join(" · "), contrat: modeTaxi() || p.actif === false ? null : estApporteur(p) ? h("span", { class: "tag" }, tr("Apporteur")) : etatContrat(p), du: du && du.par.get(p.id), duVenir: du && du.venir.get(p.id) };
     };
     if (mobile) {
       corps.append(tri.selecteur({ partout: true }), h("ul", { class: "lst-liste lst-partenaires-liste" }, groupes.map(([titre, l]) => [
-        titre ? h("li", { class: "l-groupe" }, tr(titre)) : null,
+        titre ? h("li", { class: "l-groupe" }, titre) : null,
         l.map((p) => {
           const x = infos(p);
           return h("li", { class: x.masque ? "inactif" : null }, h("a", { href: `#/partenaire/${p.id}` },
@@ -196,7 +214,7 @@ export function listePartenaires() {
       h("div", { class: "lst-boite avec-pied" }, h("table", { class: "lst-table lst-partenaires" },
         h("thead", null, h("tr", null, tri.entete("nom", tr("Partenaire")), tri.entete("tel", tr("Téléphone"), "col-tel"), modeTaxi() ? null : tri.entete("contrat", tr("Contrat"), "col-contrat"), tri.entete("avenir", tr("À venir"), "montant col-n"), avecDu ? tri.entete("du", tr("Dû {devise}", { devise: reglages().devise || "" }), "montant col-du") : null)),
         groupes.map(([titre, l]) => h("tbody", null,
-          titre ? h("tr", { class: "groupe" }, h("th", { colspan: String(3 + (modeTaxi() ? 0 : 1) + (avecDu ? 1 : 0)), scope: "rowgroup" }, tr(titre), h("span", { class: "n" }, String(l.length)))) : null,
+          titre ? h("tr", { class: "groupe" }, h("th", { colspan: String(3 + (modeTaxi() ? 0 : 1) + (avecDu ? 1 : 0)), scope: "rowgroup" }, titre, h("span", { class: "n" }, String(l.length)))) : null,
           l.map((p) => {
             const x = infos(p);
             return h("tr", { class: `ligne${x.masque ? " inactif" : ""}`, onclick: (e) => !e.target.closest("a, button") && naviguer(`#/partenaire/${p.id}`) },
@@ -219,7 +237,7 @@ export function listePartenaires() {
     { class: "lst lst-partenaires-ecran", "data-titre": tr("Partenaires"), "data-large": "1" },
     teteSection({ titre: tr("Partenaires"), onglets: ongletsPartenaires("liste") }),
     outils,
-    h("div", { class: "lst-filtres-zone lst-barre-bureau" }, cherche("rech-partenaires"), h("span", { class: "lst-espace" }), nouveau()),
+    h("div", { class: "lst-filtres-zone lst-barre-bureau" }, cherche("rech-partenaires"), h("div", { class: "lst-filtres-types" }, ...filtres(), reglerTypes()), h("span", { class: "lst-espace" }), nouveau()),
     corps,
     caseMasques()
   );
@@ -281,7 +299,7 @@ export function fichePartenaire(id) {
     h(
       "div",
       { class: "entete" },
-      h("div", null, h("h1", null, p.nom), h("p", { class: "sous" }, [p.role, libelleCategorie(p)].filter(Boolean).join(" · "), p.nom_thai ? h("span", { class: "sous-ligne", lang: "th" }, p.nom_thai) : null)),
+      h("div", null, h("h1", null, p.nom), h("p", { class: "sous" }, [p.role, estApporteur(p) ? libelleCategorie(p) : nomType(typeDuPartenaire(p, typesPartenaires(reglages()))), zoneDe(p)].filter(Boolean).join(" · "), p.nom_thai ? h("span", { class: "sous-ligne", lang: "th" }, p.nom_thai) : null)),
       h("div", { class: "entete-actions" }, modeTaxi() || estApporteur(p) ? null : etatContrat(p), reserve ? h("button", { class: "principal", type: "button", onclick: () => reserverChez(p, rafraichir) }, tr("Nouvelle réservation")) : null, ecrit ? h("button", { class: "secondaire", type: "button", onclick: () => { const fermer = modal(tr("Modifier le partenaire"), formulairePartenaire(p, () => (fermer(), rafraichir())), { large: true }); } }, tr("Modifier")) : null)
     ),
     joindre,
@@ -612,10 +630,21 @@ export function formulairePartenaire(p, apres) {
   const ct = p.contrat || {};
   const nom = h("input", { id: "p-nom", value: p.nom || "", required: true });
   const nomThai = h("input", { id: "p-thai", value: p.nom_thai || "", lang: "th" });
-  const categorie = h("input", { id: "p-cat", value: p.categorie || "", list: "p-cats", placeholder: tr("Excursions bateaux, Ferries et speedboats…") });
-  const cats = h("datalist", { id: "p-cats" }, [...new Set(etat.db.partenaires.map((x) => x.categorie).filter(Boolean))].map((x) => h("option", { value: x })));
-  const groupe = h("select", { id: "p-groupe" }, GROUPES.map(([v, l]) => h("option", { value: v }, tr(l))));
-  groupe.value = GROUPES.some(([v]) => v === p.groupe) ? p.groupe : "autre";
+  // Le type est celui de la liste de l'agence ; la zone dit où le partenaire travaille.
+  const types = typesPartenaires(reglages());
+  const NOUVEAU = "__nouveau";
+  const peutCreerType = peut("reglages.ecrire");
+  const groupe = h("select", { id: "p-groupe" }, types.map((t) => h("option", { value: t.cle }, nomType(t))), peutCreerType ? h("option", { value: NOUVEAU }, tr("Nouveau type…")) : null);
+  groupe.value = typeDuPartenaire(p, types).cle;
+  const nomNouveau = h("input", { id: "p-type-nom", maxlength: LONGUEUR_NOM_TYPE, placeholder: tr("Plongée, Spa, Location de scooters…") });
+  const blocNouveau = champ(tr("Nom du nouveau type"), nomNouveau);
+  blocNouveau.hidden = true;
+  groupe.addEventListener("change", () => {
+    blocNouveau.hidden = groupe.value !== NOUVEAU;
+    if (!blocNouveau.hidden) nomNouveau.focus();
+  });
+  const zone = h("input", { id: "p-zone", value: zoneDe(p), list: "p-zones", maxlength: 60, placeholder: tr("Île, ville, région…") });
+  const zones = h("datalist", { id: "p-zones" }, zonesDe(etat.db.partenaires).map((z) => h("option", { value: z })));
   const role = h("input", { id: "p-role", value: p.role || "", placeholder: tr("Ce que fait ce partenaire, en une ligne") });
   const personne = h("input", { id: "p-personne", value: c.personne || "" });
   const tels = lignesRepetees((c.telephones || []).length ? c.telephones : [{}], ligneTelephone, { ajouter: tr("Ajouter un numéro") });
@@ -661,8 +690,7 @@ export function formulairePartenaire(p, apres) {
   const taxiDefaut = h("input", { id: "p-taxi-defaut", type: "checkbox", checked: !!p.taxi_defaut });
   const taxi = modeTaxi();
   // Apporteur d'affaires (migration 68) : la catégorie « apporteur », Secret et Taxi seulement.
-  const apporteur = apporteursActifs() ? h("input", { id: "p-apporteur", type: "checkbox", checked: estApporteur(p), onchange: () => (categorie.disabled = apporteur.checked) }) : null;
-  if (apporteur) categorie.disabled = apporteur.checked;
+  const apporteur = apporteursActifs() ? h("input", { id: "p-apporteur", type: "checkbox", checked: estApporteur(p),  }) : null;
   const erreur = h("p", { class: "erreur-form", role: "alert" });
   return h(
     "form",
@@ -673,13 +701,31 @@ export function formulairePartenaire(p, apres) {
         erreur.textContent = "";
         const telephones = tels.valeurs().filter((t) => t.numero || t.libelle);
         if (telephones.some((t) => !t.numero)) return (erreur.textContent = tr("Un numéro de téléphone est vide : remplissez-le ou retirez la ligne."));
+        // « Nouveau type… » : il entre dans la liste de l'agence avant la fiche.
+        let listeTypes = types;
+        let cleType = groupe.value;
+        if (cleType === NOUVEAU) {
+          const nomType_ = nomNouveau.value.trim();
+          if (!nomType_) return erreurChamp(nomNouveau, tr("Donnez un nom au type."));
+          const deja = types.find((t) => nomType(t).toLowerCase() === nomType_.toLowerCase());
+          cleType = deja ? deja.cle : nouvelleCleType(types);
+          if (!deja) {
+            listeTypes = [...types.slice(0, -1), { cle: cleType, nom: nomType_, route: false }, types[types.length - 1]];
+            try {
+              await (await import("./types-partenaires.mjs")).enregistrerTypes(listeTypes);
+            } catch (err) {
+              return toast(tr("Enregistrement impossible : {message}", { message: err.message }), true);
+            }
+          }
+        }
+        const estUnApporteur = !!(apporteur && apporteur.checked);
         const valeurs = {
           nom: nom.value.trim(),
           nom_thai: nomThai.value.trim(),
-          categorie: apporteur && apporteur.checked ? CATEGORIE_APPORTEUR : apporteur && estApporteur(p) && categorie.value.trim() === CATEGORIE_APPORTEUR ? "" : categorie.value.trim(),
-          groupe: groupe.value,
+          groupe: cleType,
+          categorie: estUnApporteur ? CATEGORIE_APPORTEUR : categorieSelonType(estApporteur(p) ? "" : p.categorie, listeTypes.find((t) => t.cle === cleType)),
           role: role.value.trim(),
-          contact: { ...c, personne: personne.value.trim(), telephones, emails: emails.value.split(",").map((x) => x.trim()).filter(Boolean), line: line.value.trim(), web: web.value.trim(), adresse: adresse.value.trim(), embarcadere: embarcadere.value.trim(), licence: licence.value.trim() },
+          contact: { ...c, zone: zone.value.trim(), personne: personne.value.trim(), telephones, emails: emails.value.split(",").map((x) => x.trim()).filter(Boolean), line: line.value.trim(), web: web.value.trim(), adresse: adresse.value.trim(), embarcadere: embarcadere.value.trim(), licence: licence.value.trim() },
           // Taxi : le client paie toujours le chauffeur, le menu n'y est pas montré et le mode enregistré ne change pas (audit n° 55).
           regles: { ...r, mode_reglement: taxi ? r.mode_reglement : mode.value === SUR_PLACE ? SUR_PLACE : undefined, annulation: annulation.value.trim(), enfants: lignesVers(enfants.value), checkin: lignesVers(checkin.value), checkin_voucher: taxi ? r.checkin_voucher || "" : checkinVoucher.value.trim(), checkin_voucher_fr: taxi ? r.checkin_voucher_fr : checkinVoucherFr.value.trim() || undefined, checkin_passeport_fr: taxi ? r.checkin_passeport_fr : checkinPasseportFr.value.trim() || undefined },
           contrat: { ...ct, statut: statut.value.trim(), saison: saison.value.trim(), validite: validite.value.trim(), etat: etatC.value || undefined, fin: fin.value || null, documents: documents.value.split(",").map((x) => x.trim()).filter(Boolean) },
@@ -701,7 +747,7 @@ export function formulairePartenaire(p, apres) {
         }
       },
     },
-    h("div", { class: "grille-form" }, champ(tr("Nom"), nom), thaiPresent() || p.nom_thai ? champ(tr("Nom en thaï"), nomThai) : null, champ(tr("Catégorie"), categorie), cats, champ(tr("Groupe"), groupe)),
+    h("div", { class: "grille-form" }, champ(tr("Nom"), nom), thaiPresent() || p.nom_thai ? champ(tr("Nom en thaï"), nomThai) : null, champ(tr("Type"), groupe), blocNouveau, champ(tr("Zone"), zone), zones),
     champ(tr("Rôle"), role),
     apporteur ? h("label", { class: "case", for: "p-apporteur" }, apporteur, tr("Apporteur d'affaires : envoie des clients (travel planner, agence)")) : null,
     h("h3", null, tr("Contact")),

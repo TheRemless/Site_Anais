@@ -1342,7 +1342,6 @@ export const EN = {
   "Évolution": "Change",
   "Évolution %": "Change %",
   "Excursions": "Excursions",
-  "Excursions bateaux, Ferries et speedboats…": "Boat excursions, ferries and speedboats…",
   "Excursions en groupe, Minivan privé…": "Group excursions, private minivan…",
   "Excursions et transferts : facture directe, puis vouchers": "Excursions and transfers: direct invoice, then vouchers",
   "Expire le {date}": "Expires on {date}",

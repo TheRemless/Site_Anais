@@ -20,14 +20,14 @@ export const normaliser = (t) =>
 
 export const aRechercher = (options, seuil = SEUIL_RECHERCHE) => options.filter((o) => o.valeur !== "").length >= seuil;
 
-// `options` : [{ valeur, texte, groupe, mots, inactif }]. Chaque mot tapé doit se retrouver dans le texte, le groupe ou les mots en plus.
+// `options` : [{ valeur, texte, groupe, detail, mots, inactif }]. Chaque mot tapé doit se retrouver dans le texte, le groupe ou les mots en plus.
 // Les choix dont le texte commence par la saisie passent devant, à groupe égal l'ordre de la liste reste.
 export function filtrerOptions(options, saisie) {
   const q = normaliser(saisie);
   if (!q) return options;
   const mots = q.split(" ");
   const trouves = options.filter((o) => {
-    const t = normaliser(`${o.texte} ${o.groupe || ""} ${o.mots || ""}`);
+    const t = normaliser(`${o.texte} ${o.groupe || ""} ${o.detail || ""} ${o.mots || ""}`);
     return mots.every((m) => t.includes(m));
   });
   const debut = (o) => (normaliser(o.texte).startsWith(q) ? 0 : 1);

@@ -90,7 +90,7 @@ function chercher(q, { tousEcrans, siteVisible }) {
     etat.db.partenaires
       .filter((p) => p.actif !== false && ficheCorrespond(recherchePartenaire(p, (n) => chiffres(n, { thaiLocal: true })), q))
       .slice(0, 5)
-      .forEach((p) => out.push({ groupe: tr("Partenaires"), icone: "partenaires", titre: p.nom, detail: p.role || p.categorie, href: `#/partenaire/${p.id}` }));
+      .forEach((p) => out.push({ groupe: tr("Partenaires"), icone: "partenaires", titre: p.nom, detail: [p.role || p.categorie, (p.contact || {}).zone].filter(Boolean).join(" · "), href: `#/partenaire/${p.id}` }));
     etat.db.prestations
       .filter((x) => x.actif !== false && correspond(sansAccents(`${x.libelle} ${x.groupe} ${nomPartenaire(x.partenaire_id)}`)))
       .slice(0, 6)

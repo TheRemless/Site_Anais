@@ -614,3 +614,21 @@ span.cf-voisin { opacity: 0.35; }
 
 /* Fiche partenaire : ce qui viendra, sous le dû passé (08.12.2026). */
 .pf-du-venir { font-size: var(--texte-s); color: var(--texte-2); }
+
+/* Types de partenaires (views/types-partenaires.mjs). */
+.types-liste { margin: 0 0 12px; padding: 0; list-style: none; }
+.types-ligne { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 12px; align-items: start; padding: 12px 0; border-bottom: 1px solid var(--bord); }
+.types-ordre { display: flex; gap: 4px; }
+.types-ordre button { width: var(--cible); min-height: var(--cible); margin: 0; padding: 0; }
+.types-corps { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.types-corps .types-route { display: flex; align-items: center; gap: 8px; min-height: var(--cible); margin: 0; font-weight: 400; }
+.types-ligne > .lien { margin: 0; }
+@media (max-width: 640px) { .types-ligne { grid-template-columns: minmax(0, 1fr); } .types-ligne > .types-fixe { display: none; } .types-ligne > .lien { justify-self: start; } }
+.lst-filtres-types { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.lst-partenaires-ecran .lst-barre-bureau { flex-wrap: wrap; }
+.lst-partenaires-ecran .lst-barre-bureau .lst-filtres-types { display: contents; }
+.lst-filtres-types:empty { display: none; }
+.lst-filtres-types select, .lst-filtres-types .liste-bouton { width: auto; max-width: 220px; margin: 0; }
+.lst-filtres-types button.secondaire { margin: 0; }
+.lst-filtres-types.tel { margin: 8px 0; }
+.lst-filtres-types.tel select, .lst-filtres-types.tel .liste-bouton { flex: 1 1 140px; max-width: none; }

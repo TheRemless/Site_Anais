@@ -27,7 +27,8 @@ import { SQUELETTE_DELAI_MS, SQUELETTE_MIN_MS, dureeMs, resteSquelette, ouvertur
 // Pastille de l'onglet Assistant (PR 372, vague 2) : réponses finies pendant qu'on était ailleurs, de la visite ou de la base (migration 143).
 import { pastilleAssistant, ecouterPastille, chargerPastille } from "./agent-envois.mjs";
 import { marqueUnifiee } from "./espace-unifie-calc.mjs";
-import { surveillerListes } from "./liste-cherchable.mjs";
+import { surveillerListes, reglerAidesDesListes } from "./liste-cherchable.mjs";
+import { typesPartenaires, nomType, typeDuPartenaire, zoneDe } from "./types-partenaires-calc.mjs";
 // Les entreprises dont la pastille compte (R372-02) : l'active, et l'autre de Secret et Taxi quand l'active en est une.
 const entitesPastille = () => {
   const active = entitesAccessibles().find((x) => x.id === etat.entiteId);
@@ -684,6 +685,12 @@ if (typeof window !== "undefined" && typeof MutationObserver !== "undefined") {
   let prevu = false;
   envelopperTableaux(document.body);
   // Toute longue liste déroulante se choisit en tapant (liste-cherchable.mjs).
+  // Un partenaire dans une liste montre son type et sa zone, et se trouve aussi par eux.
+  reglerAidesDesListes((id) => {
+    const p = id.length > 20 && etat.db && etat.db.partenaires.find((x) => x.id === id);
+    if (!p) return null;
+    return { detail: [nomType(typeDuPartenaire(p, typesPartenaires(etat.db.reglages))), zoneDe(p)].filter(Boolean).join(" · "), mots: [p.role, p.nom_thai].filter(Boolean).join(" "), memoire: "partenaire" };
+  });
   surveillerListes(document.body);
   new MutationObserver((changements) => {
     const aRevoir = new Set();

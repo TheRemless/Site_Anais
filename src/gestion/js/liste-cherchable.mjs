@@ -7,17 +7,28 @@ import { tr, pluriel, N_ } from "./i18n.mjs";
 const decorees = new WeakMap(); // select → { bouton, texte }
 let ouvert = null; // le panneau ouvert : { select, fermer }
 let suite = 0;
+// Ce qu'on sait d'un choix au-delà de son texte (le type et la zone d'un partenaire) : { detail, mots, memoire } ou null.
+let aide = () => null;
+export const reglerAidesDesListes = (fn) => (aide = fn);
 
 const optionsDe = (select) =>
-  [...select.options].filter((o) => !o.hidden).map((o) => ({
-    valeur: o.value,
-    texte: o.textContent.trim(),
-    groupe: o.parentElement && o.parentElement.tagName === "OPTGROUP" ? o.parentElement.label : "",
-    mots: o.getAttribute("data-mots") || "",
-    inactif: o.disabled || !!(o.parentElement && o.parentElement.disabled),
-  }));
+  [...select.options].filter((o) => !o.hidden).map((o) => {
+    const plus = (o.value && aide(o.value)) || {};
+    return {
+      valeur: o.value,
+      texte: o.textContent.trim(),
+      groupe: o.parentElement && o.parentElement.tagName === "OPTGROUP" ? o.parentElement.label : "",
+      detail: plus.detail || "",
+      mots: [o.getAttribute("data-mots"), plus.mots].filter(Boolean).join(" "),
+      memoire: plus.memoire || "",
+      inactif: o.disabled || !!(o.parentElement && o.parentElement.disabled),
+    };
+  });
 
-const cleMemoire = (select) => (select.getAttribute("data-memoire") ? `gestion-liste-recents:${select.getAttribute("data-memoire")}` : null);
+const cleMemoire = (select) => {
+  const nom = select.getAttribute("data-memoire") || (optionsDe(select).find((o) => o.memoire) || {}).memoire;
+  return nom ? `gestion-liste-recents:${nom}` : null;
+};
 function lireRecents(select) {
   const cle = cleMemoire(select);
   if (!cle) return [];
@@ -177,7 +188,9 @@ function ouvrir(select, bouton) {
     let groupe = null;
     const titreGroupe = (t) => liste.append(el("li", { class: "liste-groupe", role: "presentation" }, t));
     const ligne = (o) => {
-      const li = el("li", { id: `liste-o-${n}-${visibles.length}`, role: "option", "aria-selected": o.valeur === valeur ? "true" : "false", "aria-disabled": o.inactif ? "true" : null }, o.texte || "—");
+      const li = el("li", { id: `liste-o-${n}-${visibles.length}`, role: "option", "aria-selected": o.valeur === valeur ? "true" : "false", "aria-disabled": o.inactif ? "true" : null });
+      li.append(el("span", {}, o.texte || "—"));
+      if (o.detail) li.append(el("small", {}, o.detail));
       if (!o.inactif) li.addEventListener("click", () => (choisir(select, o.valeur), fermer()));
       liste.append(li);
       if (!o.inactif) visibles.push({ li, o });
