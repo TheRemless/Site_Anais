@@ -1,5 +1,5 @@
 {
- "lire": "Migrations appliquées en production, gelées avec leurs retours. Tenu à la main après chaque mise en ligne (voir gestion-migrations-appliquees.test.js). Dernière : 01.12.2026, master 4d05d872 (troisième mise en ligne : 162, 171, 187 à 192, 194, 200 à 207, 211 à 213). Puis 02.12.2026 (UTC 01.12), master b102ffe0 : 214 et 215 (Banque, PR 415 et 417). Puis 02.12.2026, master 74db4701 : 230 et 231 (quatrième mise en ligne, PR 398 et 399). Puis 02.12.2026, master eee0c3dd : 233 et 234 (PR 400, comptes WhatsApp). Puis 02.12.2026 (04:39 UTC), master 9b0ae742 : 216 (Banque, PR 426). Puis 02.12.2026, master b4d823d7 : 240 (PR 435), et master f028ab8a : 241 (PR 437). Puis master 1d5e6795 : 242 (PR 439). Puis master d0e3379f : 217 (Banque, PR 436 et 442). Puis master d50a307e : 243, 244 et 256 (PR 445, 443, 456). Puis 03.12.2026, master 09ce0ecd : 236 et 237 (sixième mise en ligne, PR 423). Puis 03.12.2026 : 222 et 255 (septième et huitième mises en ligne, PR 476 et 465). Puis 05.12.2026 : 263 (PR 478 avec la 479, cartes d argent de l Assistant). Puis 07.12.2026, master 486200ca : 265 à 271, 275 à 278 et 280 (refonte, PR 490). Puis 08.12.2026, master 30da551c : 285 (devises justes, PR 504). Puis 10.12.2026, master ec86bf69 : 238, 281, 290, 300 à 302 et 310 (Assistant et anciennes PR, PR 525).",
+ "lire": "Migrations appliquées en production, gelées avec leurs retours. Tenu à la main après chaque mise en ligne (voir gestion-migrations-appliquees.test.js). Dernière : 01.12.2026, master 4d05d872 (troisième mise en ligne : 162, 171, 187 à 192, 194, 200 à 207, 211 à 213). Puis 02.12.2026 (UTC 01.12), master b102ffe0 : 214 et 215 (Banque, PR 415 et 417). Puis 02.12.2026, master 74db4701 : 230 et 231 (quatrième mise en ligne, PR 398 et 399). Puis 02.12.2026, master eee0c3dd : 233 et 234 (PR 400, comptes WhatsApp). Puis 02.12.2026 (04:39 UTC), master 9b0ae742 : 216 (Banque, PR 426). Puis 02.12.2026, master b4d823d7 : 240 (PR 435), et master f028ab8a : 241 (PR 437). Puis master 1d5e6795 : 242 (PR 439). Puis master d0e3379f : 217 (Banque, PR 436 et 442). Puis master d50a307e : 243, 244 et 256 (PR 445, 443, 456). Puis 03.12.2026, master 09ce0ecd : 236 et 237 (sixième mise en ligne, PR 423). Puis 03.12.2026 : 222 et 255 (septième et huitième mises en ligne, PR 476 et 465). Puis 05.12.2026 : 263 (PR 478 avec la 479, cartes d argent de l Assistant). Puis 07.12.2026, master 486200ca : 265 à 271, 275 à 278 et 280 (refonte, PR 490). Puis 08.12.2026, master 30da551c : 285 (devises justes, PR 504). Puis 10.12.2026, master ec86bf69 : 238, 281, 290, 300 à 302 et 310 (Assistant et anciennes PR, PR 525). Puis 14.12.2026, master 99f0c4b6 : 340 à 343, 350, 355 et 360 (PR 540 ; la 330 « Prix du site » reste à appliquer).",
  "numeros": [
   2,
   3,
@@ -181,7 +181,14 @@
   300,
   301,
   302,
-  310
+  310,
+  340,
+  341,
+  342,
+  343,
+  350,
+  355,
+  360
  ],
  "empreintes": {
   "migration-2-entreprises.sql": "750c4ead2df0b0fb3bc9e30f01ac15c142d0be462fee90c710b104a10f3a21a7",
@@ -483,6 +490,20 @@
   "migration-302-fusion-carte.sql": "cc31852cb617919cdd28df873643c6d5bd6ccb0eea27ad43c867c2ec765e03cf",
   "retour-302-fusion-carte.sql": "16caf7eb86d7f7bf36667ba74a4545a6a5efc917f770887eb2dad9fabfcc0fdf",
   "migration-310-procedures-assistant.sql": "17fb8d7fc2ef0df855d135d86b9cf1a805cf73863e327749e6cef7fc072034a1",
-  "retour-310-procedures-assistant.sql": "1306f470870f34aff6ff35481fe7b10be640591909f59205d7a68d6622d8d50b"
+  "retour-310-procedures-assistant.sql": "1306f470870f34aff6ff35481fe7b10be640591909f59205d7a68d6622d8d50b",
+  "migration-340-corbeille-catalogue.sql": "bac7ac732e6c5718f7f0280dfc767c8ee80c089e8a132029c2ef619a1e2a5eea",
+  "retour-340-corbeille-catalogue.sql": "6dc47d6936be56d2e0a74ac54b3dfd51cc787226e51ceb5afd17bbde29b9a040",
+  "migration-341-transferer-catalogue.sql": "9fd52de3af31cf632bacaa2cb64b60e50714d0b4bf3fd829b74497718d3920dc",
+  "retour-341-transferer-catalogue.sql": "088aecca37e680c9c65441394df2c2dd0749b10c547ceb2a2bf43795a8a611f0",
+  "migration-342-fusion-partenaires.sql": "476ea977c65b4b585b366074af44e01cc5f604013a5fc37d5c2ce6d47014c096",
+  "retour-342-fusion-partenaires.sql": "7d499f4284e450f417efeb92c61d79bb023582eb41d4ddf53647f771b5db959f",
+  "migration-343-tarifs-en-lot.sql": "367476d010c85ac264bbc8b6cde1acf486df5ccac31ad9bd8bbe065244e8e5a8",
+  "retour-343-tarifs-en-lot.sql": "33358db0d1a6da3124fe788fb4c7032eda99a9243fce753c876f1d74a9406030",
+  "migration-350-tarifs-saisons.sql": "6c0e7bd586b8c44426033242e03931dd33482dccac2562db91f8b3a24af4cd6e",
+  "retour-350-tarifs-saisons.sql": "5492663413d2e3e1664474c529dd7c36e11fdcf80f1ad0a90f0f1561d040fef1",
+  "migration-355-automatismes-faits.sql": "21f8c36f053660a84376040f9573b9a27aa8e0dac388c90001fccddc9bcc57fe",
+  "retour-355-automatismes-faits.sql": "121a6a23cfd3765dc8a392eed7893ca94410846ae9376fec8e6fa89b499d15e9",
+  "migration-360-banque-reprise-rapprochements.sql": "1a2b46b6fb4a5b729342da2a7d2363d8744eec0a9120d21f28128c56d31b1ac9",
+  "retour-360-banque-reprise-rapprochements.sql": "2fdcb57e42c3ed0b6f12af9812fd59edc610ddd405aa5f100d3fd9b38b4e6919"
  }
 }
