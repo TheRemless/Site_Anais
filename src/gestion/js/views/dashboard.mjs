@@ -9,6 +9,7 @@ import { h, icone } from "../ui.mjs";
 import { formatMontant, formatSommes, ajouterJours, joursEntre, acompteDu } from "../calc.mjs";
 import { contratsAEcheance, chiffres as numeroDe } from "../partenaires-calc.mjs";
 import { personnesTexte, cleMessageReservation, typeVoucher } from "../operations-calc.mjs";
+import { genresService } from "../genres-service-calc.mjs";
 import { minutesDe } from "../point-soir-calc.mjs";
 import { tr, N_, pluriel, dateLongue, langueActive } from "../i18n.mjs";
 import { jourLocal, heureMinuteLocale } from "../contexte-org.mjs";
@@ -60,7 +61,7 @@ function alertesDe(x, cx) {
   const venir = !x.passe;
   const l = [];
   // Ce qui manque au départ lui-même ; plus d'envoi à faire (relevé d'usage du 07.12.2026). Une location n'a pas de pickup.
-  const pickup = venir && typeVoucher(r, cx.prestationDe(r.prestation_id)) !== "location";
+  const pickup = venir && typeVoucher(r, cx.prestationDe(r.prestation_id), null, null, genresService(reglages())) !== "location";
   if (pickup && !r.heure_pickup) l.push(tr("Heure à préciser"));
   if (pickup && !r.lieu_pickup) l.push(tr("Lieu à préciser"));
   if (cx.estTaxi) return l;

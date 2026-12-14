@@ -145,6 +145,24 @@ export function boutonsVariables(cles, defs = [], { champs = true } = {}) {
   return [...connus, { nom: N_("Vos champs"), variables: vivants.map((d) => ({ cle: variableDuChamp(d), nom: d.libelle, libre: true })) }].filter((g) => g.variables.length);
 }
 export const boutonsDeLUsage = (usage, defs) => boutonsVariables(variablesDeLUsage(usage), defs, { champs: AVEC_CHAMPS(usage) });
+
+// Ce que chaque usage remplit VRAIMENT quand le message part (l'éditeur refuse le reste, qui partirait tel quel). Sans entrée : les variables
+// d'une réservation. `automatisme` : ce qu'une règle de « Mes automatismes » remplit. Les champs de l'agence : seulement là où une réservation est lue.
+const GENERAL = [...CLIENT, ...SERVICE, ...AGENCE];
+const METEO = [...GENERAL, "le_date", "raison", "remboursement"];
+const SANS_CHAMPS = {
+  envoi_facture: FACTURE, objet_facture: FACTURE, renvoi_facture: FACTURE, objet_renvoi_facture: FACTURE, envoi_devis: FACTURE, objet_devis: FACTURE,
+  reponse: PAR_USAGE.reponse,
+  commissions: PAR_USAGE.commissions,
+  relance_solde: [...PAR_USAGE.relance_solde, "entreprise", "telephone"],
+};
+const AVEC = { voucher: [...GENERAL, "pickup", "jour", "paiement", "ENTREPRISE"], report_meteo: METEO, annulation_meteo: METEO, automatisme: [...GENERAL, "bonjour", "reste", "services"] };
+// `defs` : les champs de l'agence ; null quand ils n'ont pas pu être lus (leurs variables ne sont alors pas jugées).
+export function variablesNonRemplies(texte, usage = "", defs = []) {
+  const ferme = SANS_CHAMPS[usage];
+  const inconnues = variablesInconnues(texte, ferme || AVEC[usage] || GENERAL, ferme ? [] : defs || []);
+  return ferme || defs !== null ? inconnues : inconnues.filter((k) => !/^(champ|dossier|fiche)_/.test(k));
+}
 // Variables d'un texte que rien ne remplira : faute de frappe, champ supprimé, variable d'un autre usage.
 export function variablesInconnues(texte, cles, defs = []) {
   const bonnes = new Set([...cles, ...defs.filter((d) => !d.masque_le).map(variableDuChamp)]);

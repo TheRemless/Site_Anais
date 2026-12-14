@@ -2,6 +2,8 @@
 // Logique pure, sans base ni navigateur (tests/gestion-automatismes.test.js). Le calcul des règles est dans automatismes-calc.mjs.
 import { dateFinService, estFraisDeParc, hotelEtChambre, typeVoucher, destinataireMessage } from "./operations-calc.mjs";
 import { genreDeService } from "./genres-service-calc.mjs";
+import { annonceDe } from "./point-soir-calc.mjs";
+import { variablesNonRemplies } from "./variables-agence-calc.mjs";
 import { typeDuPartenaire, typesPartenaires } from "./types-partenaires-calc.mjs";
 
 // Un paiement n'est « attendu » que d'un dossier accepté (la règle d'Aujourd'hui et d'À encaisser).
@@ -30,7 +32,7 @@ export function ciblesServices({ reservations, dossiers, clients, partenaires, p
     const partenaire = p.get(r.partenaire_id) || null;
     const trajet = t.get(r.trajet_id) || null;
     const genre = genreDeService(genres, r, prestation);
-    const modele = typeVoucher(r, prestation, partenaire, trajet);
+    const modele = typeVoucher(r, prestation, partenaire, trajet, genres);
     const resume = resumeDe(r.dossier_id);
     out.push({
       id: r.id,
@@ -54,8 +56,8 @@ export function ciblesServices({ reservations, dossiers, clients, partenaires, p
       genre: genre ? genre.cle : "",
       famille: (genre && genre.base) || (prestation && prestation.famille) || FAMILLE_DU_VOUCHER[modele] || "",
       surPlace: !!r.paye_sur_place,
-      // Le rappel de la veille déjà parti par le Point du soir (details.pickup_annonce).
-      rappelParti: !!(r.details && r.details.pickup_annonce),
+      // Le rappel de la veille déjà parti pour cette date (details.pickup_annonce).
+      rappelParti: !!annonceDe(r),
       reste: resume && ACCEPTES.has(resume.statut) ? resume.reste : null,
       devise: resume ? resume.devise : "",
     });
@@ -101,6 +103,8 @@ export function modelesPour(pour, { stockes = [], defauts = [] }) {
     ...(defauts || []).filter((m) => destinataireMessage(m) === vers && m.cle && !pris.has(usage(m))).map((m) => ({ ...m, id: `defaut:${m.id}`, defaut: true })),
   ];
 }
+// Ceux qu'une règle sait remplir en entier : un message de facture, de voucher ou de réponse à une demande partirait avec ses mots entre accolades.
+export const modelesRemplissables = (liste) => liste.filter((m) => !variablesNonRemplies(m.corps, "automatisme", null).length);
 // Le modèle d'une règle. Un modèle de départ que l'entreprise a depuis enregistré chez elle se retrouve par son usage et sa langue.
 export function trouverModele(id, pour, { stockes = [], defauts = [] }) {
   const liste = modelesPour(pour, { stockes, defauts });

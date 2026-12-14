@@ -118,6 +118,14 @@ export function ouvrirMessage({ titre = tr("Copier un message"), vars = {}, cle 
   }
   // Ce que le gabarit réclame et que la réservation ne donne pas (heure, hôtel…) : dit avant l'envoi plutôt que découvert par le client.
   const manque = h("p", { class: "bandeau-info", role: "status", hidden: true });
+  // Un mot resté entre accolades partirait tel quel : dit tant qu'il est dans le texte.
+  const brut = h("p", { class: "bandeau-info", role: "alert", hidden: true });
+  const majBrut = () => {
+    const restes = [...new Set(texte.value.match(/\{\w+\}/g) || [])];
+    brut.hidden = !restes.length;
+    brut.textContent = restes.length ? tr("Non rempli : {liste}. Corrigez le texte avant de l'envoyer.", { liste: restes.join(" ") }) : "";
+  };
+  texte.addEventListener("input", majBrut);
   const aucun = h("p", { class: "bandeau-info", role: "status", hidden: true }, tr("Aucun message « {usage} » dans cette langue : choisissez-en un, ou créez-le dans l'écran Messages.", { usage: cle }));
   const nomVariable = (k) => {
     if (NOMS_VARIABLES[k]) return tr(NOMS_VARIABLES[k]);
@@ -130,6 +138,7 @@ export function ouvrirMessage({ titre = tr("Copier un message"), vars = {}, cle 
     const vars = varsDe(selLangue.value);
     // Une variable vide (informations de paiement absentes, remboursement non écrit) ne laisse pas de paragraphe vide.
     texte.value = m ? `${remplirGabarit(m.corps, vars)}${suite ? `\n\n${suite}` : ""}`.replace(/\n{3,}/g, "\n\n").trim() : "";
+    majBrut();
     aucun.hidden = !!m || !cle;
     const vides = m ? [...new Set([...m.corps.matchAll(/\{(\w+)\}/g)].map((x) => x[1]))].filter((k) => (k in vars || RE_VARIABLE_CHAMP.test(k)) && !String(vars[k] ?? "").trim() && !["a_heure", "telephone", "moyens", "remboursement", "le_date", "raison", "signature"].includes(k)) : [];
     manque.hidden = !vides.length;
@@ -145,6 +154,7 @@ export function ouvrirMessage({ titre = tr("Copier un message"), vars = {}, cle 
       h("div", { class: "grille-form" }, champ(tr("Langue"), selLangue), champ(tr("Message type"), selGabarit)),
       aucun,
       manque,
+      brut,
       champ(tr("Texte, modifiable avant l'envoi"), texte),
       h(
         "div",

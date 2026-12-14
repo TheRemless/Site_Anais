@@ -12,7 +12,7 @@ import { h, modal, toast } from "../ui.mjs";
 import { aujourdhui, formatDate } from "../calc.mjs";
 import { envoiANoter } from "../envoi-voucher-calc.mjs";
 import { noterEnvoi } from "./envois-vouchers.mjs";
-import { renderVoucher, imprimerVoucher, vouchersDuDossier, sourcesVoucher, langueDeLaReservation, textesPerimes, dispositionGelee, dispositionDuVoucher } from "./voucher.mjs";
+import { renderVoucher, imprimerVoucher, vouchersDuDossier, sourcesVoucher, langueDeLaReservation, textesPerimes, dispositionAffichee } from "./voucher.mjs";
 import { ajusterBooking } from "./voucher-taxi.mjs";
 import { numeroVoucher, messageVoucher, gabaritConfirmationVoucher, gabaritsPropose, variablesMessage, lienWhatsApp, controlesVoucher, paiementDuService, ramassagePartage } from "../operations-calc.mjs";
 import { variablesVoucher, sansLignesVides } from "../message-voucher-calc.mjs";
@@ -25,6 +25,7 @@ import { conversationPourVoucher, boutonVoucherWhatsApp } from "./voucher-whatsa
 import { envoiDirectOuvert } from "../whatsapp-voucher-calc.mjs";
 import { pickupEnviron, deviseDe } from "../documents-reglages-calc.mjs";
 import { coordonnees } from "../variables-agence-calc.mjs";
+import { essentiellesMasquees } from "../atelier-calc.mjs";
 import { contexteOrg } from "../contexte-org.mjs";
 
 // Ce qui manque à un voucher (controlesVoucher), dit aussi sur les cartes « Voucher » de l'Assistant (agent-cartes-voucher.mjs).
@@ -127,7 +128,7 @@ export function messageClientVoucher(x, { textesAJour = false } = {}) {
 // La phrase sur les autres clients ne suit que le vrai ramassage partagé (`partage`). Rien d'imposé : rien ne change.
 function pickupImpose(x, { trajet, partage, langue, t, textesAJour }) {
   const r = x.reservation;
-  const { environ } = (!textesAJour && dispositionGelee(r, langue)) || dispositionDuVoucher(r, x.type, sourcesVoucher(r, x.prestation || null).prestation);
+  const { environ } = dispositionAffichee(x, { textesAJour });
   if (!environ) return {};
   const sans = (cle) => (cle === "phrase_ramassage" && !partage ? "" : t(cle));
   return { pickup: variablesVoucher({ reservation: r, type: x.type, trajet, partage: environ === "toujours", mot: t("environ"), phrase: sans("phrase_ramassage"), langue, t: sans }).pickup };
@@ -170,6 +171,14 @@ export function envoyerVoucher(x, { avantNavigation = null, depuisConversation =
   const principalSiSeul = () => (directOuvert ? "secondaire" : "principal");
 
   const liste = h("ul", { class: "bandeau-info avertissements-voucher", role: "status" }, controlesVoucher(r, client, x.type || "").map((c) => h("li", null, tr(AVERTISSEMENTS[c]))));
+  // Les lignes qui touchent à l'argent, à l'heure ou au lieu, masquées dans l'atelier : redites avant l'envoi.
+  const masquees = h("p", { class: "bandeau-info", role: "status", id: "voucher-lignes-masquees", hidden: true });
+  const majMasquees = () => {
+    const modele = estBookingConfirmation(x.reservation, x.type, reglages()) ? "confirmation" : x.type;
+    const quoi = essentiellesMasquees(dispositionAffichee(x, { textesAJour }), modele, { taxi }).map((t) => tr(t));
+    masquees.hidden = !quoi.length;
+    masquees.textContent = quoi.length ? tr("Ce voucher n'affiche pas : {liste}. Réglage de l'écran « Composer les vouchers ».", { liste: quoi.join(" ; ") }) : "";
+  };
   // D20 et D19 : le lieu manque (le voucher ne part pas) ou le client n'a pas de numéro (« Prévenu par l'hôtel »). Tout est dans voucher-envoi-blocage.mjs, chargé à la demande.
   const extra = h("div", { class: "envoi-extra" });
   const contexte = () => ({ AVERTISSEMENTS, x, client, apercu, actions, zone, extra, liste, secours, ferme: () => ferme, redessiner: () => (langueChangee = true), relancer: () => relireVoucher() && fabriquer() });
@@ -462,6 +471,7 @@ export function envoyerVoucher(x, { avantNavigation = null, depuisConversation =
       { class: "modal-corps envoi-voucher" },
       x.envoi && x.envoi.modifie ? h("p", { class: "ecart-facture", role: "status" }, tr("Modifié depuis l'envoi du {date} : renvoyez cette version au client.", { date: formatDate(x.envoi.le) })) : null,
       liste,
+      masquees,
       h("p", { class: "aide" }, [client.telephone ? `${nomClient(client)} ${client.telephone}` : nomClient(client)].filter(Boolean).join(" · ")),
       h("div", { class: "champ champ-langue-voucher" }, h("label", { for: "voucher-langue" }, tr("Langue du voucher")), choixLangue),
       noteLangue,
@@ -492,6 +502,7 @@ export function envoyerVoucher(x, { avantNavigation = null, depuisConversation =
   const fabriquer = () => {
     const moi = ++jeton;
     fichier = null;
+    majMasquees();
     // Le lieu manque : voucher-envoi-blocage.mjs prend la fenêtre (bouton éteint, champ du lieu), sans image ; sinon l'image se fabrique.
     lazy().then((m) => moi === jeton && !ferme && !m.piloter(contexte()) && fabriquerImage(moi));
   };

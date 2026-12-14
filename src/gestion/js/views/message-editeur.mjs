@@ -6,7 +6,7 @@ import { h, champ, modal, confirmer, toast, icone } from "../ui.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { uid } from "../defauts.mjs";
 import { destinataireMessage } from "../operations-calc.mjs";
-import { boutonsDeLUsage, variablesDeLUsage, variablesInconnues, usagesPerso, nouvelleCleUsage, erreurUsage, variableDuChamp, LONGUEUR_USAGE, PLAFOND_USAGES } from "../variables-agence-calc.mjs";
+import { boutonsDeLUsage, variablesNonRemplies, usagesPerso, nouvelleCleUsage, erreurUsage, LONGUEUR_USAGE, PLAFOND_USAGES } from "../variables-agence-calc.mjs";
 import { apercuMessage } from "../messages-exemple-calc.mjs";
 import { chargerChamps } from "./champs.mjs";
 import { USAGES, LANGUES, usagesProposes, libelleUsage, messagesTypes, defautsEntreprise, modeEntreprise } from "./messages.mjs";
@@ -20,7 +20,8 @@ export function chargerFeuilleAtelier() {
 
 export function formulaireMessage(m, apres) {
   chargerFeuilleAtelier();
-  let defs = [];
+  // null tant que les champs de l'agence ne sont pas lus : leurs variables ne sont alors pas jugées.
+  let defs = null;
   const titre = h("input", { id: "m-titre", value: m.titre || "", required: true });
   // L'usage se choisit dans une liste : il décide quand le message est proposé, et donc son destinataire. Elle peut créer les siens. Un ancien
   // usage tapé à la main reste choisi.
@@ -56,12 +57,11 @@ export function formulaireMessage(m, apres) {
     majApercu();
   };
   const noteVoucher = h("p", { class: "aide" }, tr("Seul {pickup} donne l'heure « around » d'un ramassage partagé.", { pickup: "{pickup}" }));
-  const majBoutons = () => (noteVoucher.hidden = usageCourant() !== "voucher", boutons.replaceChildren(h("details", { class: "at-variables", open: true }, h("summary", null, tr("Insérer une variable")), boutonsDeLUsage(usageCourant(), defs).map((g) => h("div", { class: "at-variables-groupe" }, h("span", { class: "aide" }, tr(g.nom)), g.variables.map((v) => h("button", { type: "button", class: "at-variable", onclick: () => inserer(v.cle) }, v.libre ? v.nom : tr(v.nom))))))));
+  const majBoutons = () => (noteVoucher.hidden = usageCourant() !== "voucher", boutons.replaceChildren(h("details", { class: "at-variables", open: true }, h("summary", null, tr("Insérer une variable")), boutonsDeLUsage(usageCourant(), defs || []).map((g) => h("div", { class: "at-variables-groupe" }, h("span", { class: "aide" }, tr(g.nom)), g.variables.map((v) => h("button", { type: "button", class: "at-variable", onclick: () => inserer(v.cle) }, v.libre ? v.nom : tr(v.nom))))))));
   const majApercu = () => {
-    apercu.textContent = corps.value.trim() ? apercuMessage(corps.value, { usage: usageCourant(), langue: langue.value, reglages: reglages(), defs, devise: reglages().devise || "" }) : tr("Écrivez le texte : il se lira ici, rempli avec un dossier d'exemple.");
-    // Une variable d'un usage proche reste remplie par la même fiche : seules celles que rien ne remplit sont signalées.
-    const cles = [...variablesDeLUsage(usageCourant()), ...variablesDeLUsage("")].concat(defs.filter((d) => !d.masque_le).map(variableDuChamp));
-    const inconnues = variablesInconnues(corps.value, cles, []);
+    apercu.textContent = corps.value.trim() ? apercuMessage(corps.value, { usage: usageCourant(), langue: langue.value, reglages: reglages(), defs: defs || [], devise: reglages().devise || "" }) : tr("Écrivez le texte : il se lira ici, rempli avec un dossier d'exemple.");
+    // Seules les variables que cet usage remplit vraiment sont admises : les autres partiraient telles quelles.
+    const inconnues = variablesNonRemplies(corps.value, usageCourant(), defs);
     alerte.hidden = !inconnues.length;
     alerte.textContent = inconnues.length ? tr("Variables inconnues pour cet usage : {liste}. Corrigez-les avant d'enregistrer.", { liste: inconnues.map((k) => `{${k}}`).join(" ") }) : "";
   };
@@ -75,7 +75,7 @@ export function formulaireMessage(m, apres) {
   corps.addEventListener("input", majApercu);
   majBoutons();
   majApercu();
-  chargerChamps().then((d) => ((defs = d || []), majBoutons(), majApercu()), () => {});
+  const champsLus = chargerChamps().then((d) => ((defs = d || []), majBoutons(), majApercu()), () => {});
 
   return h(
     "form",
@@ -83,7 +83,12 @@ export function formulaireMessage(m, apres) {
       class: "modal-corps",
       onsubmit: async (e) => {
         e.preventDefault();
+        await champsLus;
+        const inconnues = variablesNonRemplies(corps.value, usageCourant(), defs);
+        if (inconnues.length) return toast(tr("Rien n'est enregistré. Variables inconnues pour cet usage : {liste}.", { liste: inconnues.map((k) => `{${k}}`).join(" ") }), true), corps.focus();
+        // Les listes sont relues maintenant : un usage ou un message créé depuis l'ouverture de la fenêtre reste.
         const liste = messagesTypes().map((x) => ({ ...x }));
+        const perso = usagesPerso(reglages());
         let usage = cle.value;
         let usagesMessages = null;
         if (usage === NOUVEL_USAGE) {
@@ -129,6 +134,7 @@ export function formulaireMessage(m, apres) {
 export function ouvrirUsages(apres) {
   chargerFeuilleAtelier();
   const usages = usagesPerso(reglages()).map((u) => ({ ...u }));
+  const depart = new Map(usages.map((u) => [u.cle, u.libelle]));
   const retires = new Set();
   const liste = h("ul", { class: "at-usages" });
   const erreur = h("p", { class: "erreur-form", role: "alert" });
@@ -143,7 +149,11 @@ export function ouvrirUsages(apres) {
   const enregistrer = async (e) => {
     e.preventDefault();
     erreur.textContent = "";
-    const gardes = usages.filter((u) => !retires.has(u.cle));
+    // La liste d'aujourd'hui, avec mes renommages et mes retraits : un usage créé depuis l'ouverture de la fenêtre reste.
+    const gardes = usagesPerso(reglages()).filter((u) => !retires.has(u.cle)).map((u) => {
+      const mien = usages.find((m) => m.cle === u.cle);
+      return mien && mien.libelle !== depart.get(u.cle) ? { ...u, libelle: mien.libelle } : u;
+    });
     for (const [i, u] of gardes.entries()) {
       const refus = erreurUsage(u.libelle, [...USAGES.map((x) => tr(x.libelle)), ...gardes.slice(0, i).map((x) => x.libelle)]);
       if (refus) return (erreur.textContent = tr(refus));

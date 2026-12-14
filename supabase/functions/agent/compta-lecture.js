@@ -1192,6 +1192,8 @@ var NOMS = {
   courses: N_("Liste des courses")
 };
 var CLIENT = ["prenom", "client"];
+var SERVICE = ["prestation", "date", "heure", "a_heure", "hotel", "dropoff", "personnes", "prix", "reference", "partenaire", "contact"];
+var AGENCE = ["entreprise", "telephone", "whatsapp", "email", "adresse", "lien_avis"];
 var FACTURE = ["bonjour", "prenom", "client", "numero", "total", "entreprise"];
 var PAR_USAGE = {
   voucher: [...CLIENT, "pickup", "jour", "paiement", "prestation", "date", "heure", "reference", "entreprise", "ENTREPRISE", "telephone", "whatsapp", "email"],
@@ -1208,6 +1210,20 @@ var PAR_USAGE = {
   report_meteo: [...CLIENT, "prestation", "le_date", "raison", "remboursement", "reference", "entreprise"],
   annulation_meteo: [...CLIENT, "prestation", "le_date", "raison", "remboursement", "reference", "entreprise"]
 };
+var GENERAL = [...CLIENT, ...SERVICE, ...AGENCE];
+var METEO = [...GENERAL, "le_date", "raison", "remboursement"];
+var SANS_CHAMPS = {
+  envoi_facture: FACTURE,
+  objet_facture: FACTURE,
+  renvoi_facture: FACTURE,
+  objet_renvoi_facture: FACTURE,
+  envoi_devis: FACTURE,
+  objet_devis: FACTURE,
+  reponse: PAR_USAGE.reponse,
+  commissions: PAR_USAGE.commissions,
+  relance_solde: [...PAR_USAGE.relance_solde, "entreprise", "telephone"]
+};
+var AVEC = { voucher: [...GENERAL, "pickup", "jour", "paiement", "ENTREPRISE"], report_meteo: METEO, annulation_meteo: METEO, automatisme: [...GENERAL, "bonjour", "reste", "services"] };
 
 // src/gestion/js/operations-calc.mjs
 var STATUTS_RESERVATION = { confirme: N_("Confirmée"), annule: N_("Annulée") };

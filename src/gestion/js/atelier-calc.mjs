@@ -197,7 +197,25 @@ export function remplirAjout(modele, vars = {}) {
   return sortie.replace(/[ \t]{2,}/g, " ").replace(/[ \t]+([,.])/g, "$1").trim();
 }
 export const variablesDeTexte = (t) => [...new Set([...String(t || "").matchAll(/\{(\w+)\}/g)].map((m) => m[1]))];
-export const variablesDeDisposition = (d) => [...new Set(((d && d.ajouts) || []).flatMap((a) => Object.values(a.texte || {}).flatMap(variablesDeTexte)))];
+// Les variables que le voucher imprime : celles des ajouts affichés, dans sa langue (sans langue : dans toutes).
+export const variablesDeDisposition = (d, langue = "") => [...new Set(((d && d.ajouts) || []).filter((a) => !estMasque(d, a.id)).flatMap((a) => [a.libelle, a.texte].flatMap((v) => (langue ? [texteAjout(v, langue)] : Object.values(v || {}))).flatMap(variablesDeTexte)))];
+
+// Les lignes dont l'absence change ce que le client doit payer, ou quand et où il doit être : les masquer se confirme, et la fenêtre d'envoi le redit.
+const PICKUP_H = N_("l'heure de pickup");
+const PICKUP_L = N_("le lieu de pickup");
+const DEPOSE = N_("le lieu de dépose");
+const EMBARQUEMENT = N_("le lieu d'embarquement");
+export const LIGNES_ESSENTIELLES = {
+  statut_paiement: N_("le statut du paiement, l'acompte versé et le reste à payer"),
+  prix_total: N_("le prix total"), prix_personne: N_("le prix par personne"), tarif_jour: N_("le tarif par jour"), caution: N_("la caution"),
+  total_jour: N_("le total à payer le jour même"), parc: N_("les frais de parc"),
+  prix: N_("le prix"), verse: N_("le montant versé"), reste: N_("le reste à payer"), consignes: N_("les consignes de paiement et de rendez-vous"), paiement: N_("la consigne de paiement au chauffeur"),
+  date: N_("la date"), date_trajet: N_("la date"), date_heure: N_("la date et l'heure"), prise: N_("la date et l'heure de prise du véhicule"), retour: N_("la date et l'heure de retour"),
+  heure_pickup: PICKUP_H, heure: PICKUP_H, heure_depart: N_("l'heure de départ"),
+  lieu_pickup: PICKUP_L, pickup: PICKUP_L, pickup_hotel: N_("le pickup à l'hôtel"), drop_off: DEPOSE, dropoff: DEPOSE, embarcadere: EMBARQUEMENT, quai: EMBARQUEMENT, lieu_retour: N_("le lieu de retour"),
+};
+// Ce qu'un voucher de ce modèle ne montre pas, en mots (texte français, traduit à l'affichage).
+export const essentiellesMasquees = (d, modele, { taxi = false } = {}) => [...new Set(sectionsDe(modele, { taxi }).flatMap((s) => s.lignes).filter((l) => LIGNES_ESSENTIELLES[l.id] && estMasque(d, l.id)).map((l) => LIGNES_ESSENTIELLES[l.id]))];
 
 // Deux dispositions impriment-elles la même chose ? (ordre des clés ignoré)
 const stable = (v) => (Array.isArray(v) ? `[${v.map(stable).join(",")}]` : v && typeof v === "object" ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(",")}}` : JSON.stringify(v ?? null));

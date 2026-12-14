@@ -199,8 +199,10 @@ export function echeanceDe(regle, x, ajd) {
 }
 
 // ---- Ce que les règles produisent --------------------------------------------------------------------------------------------------------
-// Une chose à faire : { cle, regle, dossierId, cibles, date, echeance }. Un message au client se groupe par dossier et par jour (deux services le
-// même jour : un seul message), un paiement par dossier ; le reste, une ligne par service. La clé porte la date : déplacée, la chose revient.
+// Une chose à faire : { cle, marques, regle, dossierId, cibles, date, echeance }. Un message au client se groupe par dossier et par jour (deux
+// services le même jour : un seul message), un paiement par dossier ; le reste, une ligne par service. La clé porte la date : déplacée, la chose
+// revient. « Fait » et « Écarter » se gardent service par service (`marques`) : un service ajouté ensuite au même dossier ressort, seul.
+const jourDe = (type, x) => (type === "creation" ? x.creeLe : x.date || "-");
 export function produire({ regles, cibles, ajd, mode = "services", faits = null }) {
   const out = new Map();
   for (const regle of regles) {
@@ -212,23 +214,26 @@ export function produire({ regles, cibles, ajd, mode = "services", faits = null 
       if (x.annule || !correspond(regle.si, x, mode)) continue;
       // Le message au client la veille : déjà envoyé par le Point du soir, il n'est pas redemandé.
       if (x.rappelParti && type === "avant" && regle.quand.jours === 1 && regle.alors.type === "message" && regle.alors.pour === "client") continue;
+      const marque = `${regle.id}:${x.id}:${jourDe(type, x)}`;
+      if (faits && faits.has(marque)) continue;
       const echeance = echeanceDe(regle, x, ajd);
-      if (echeance) retenues.push({ x, echeance });
+      if (echeance) retenues.push({ x, echeance, marque });
     }
     // Paiement : la date de référence d'un dossier est celle de son premier service retenu.
     retenues.sort((a, b) => String(a.x.date || "9999").localeCompare(String(b.x.date || "9999")) || String(a.x.heure || "").localeCompare(String(b.x.heure || "")));
-    for (const { x, echeance } of retenues) {
-      const jour = type === "creation" ? x.creeLe : x.date || "-";
+    for (const { x, echeance, marque } of retenues) {
+      const jour = jourDe(type, x);
       const portee = parDossier ? x.dossierId : x.id;
       const cle = type === "paiement" ? `${regle.id}:${portee}` : `${regle.id}:${portee}:${jour}`;
       const deja = out.get(cle);
       if (deja) {
         deja.cibles.push(x);
+        deja.marques.push(marque);
         if (echeance < deja.echeance) deja.echeance = echeance;
         continue;
       }
       // Une règle écrite aujourd'hui ne dit pas « en retard » de ce qu'elle vient seulement de voir.
-      out.set(cle, { cle, regle, dossierId: x.dossierId, cibles: [x], date: x.date || "", echeance });
+      out.set(cle, { cle, marques: [marque], regle, dossierId: x.dossierId, cibles: [x], date: x.date || "", echeance });
     }
   }
   for (const c of out.values()) {
@@ -236,7 +241,6 @@ export function produire({ regles, cibles, ajd, mode = "services", faits = null 
     if (c.echeance < c.regle.depuis) c.echeance = c.regle.depuis > ajd ? ajd : c.regle.depuis;
   }
   return [...out.values()]
-    .filter((c) => !(faits && faits.has(c.cle)))
     .sort((a, b) => a.echeance.localeCompare(b.echeance) || (a.date || "9999").localeCompare(b.date || "9999"));
 }
 

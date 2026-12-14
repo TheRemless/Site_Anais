@@ -1,14 +1,42 @@
 // Ce que « Mes automatismes » ajoutent à « À faire » d'Aujourd'hui : une ligne par chose, avec son geste (préparer le message, ou « Fait ») et
 // « … » (écarter, voir le dossier, régler). Fait ou écarté, elle ne revient pas ; « Annuler » la remet. Rien ne part tout seul : un message
 // s'ouvre dans la fenêtre « Copier un message », et n'est noté fait que quand il est copié ou ouvert dans WhatsApp.
-import { peut, estAdmin, nomClient } from "../etat.mjs";
+import { etat, peut, estAdmin, nomClient, modifier } from "../etat.mjs";
 import { h, icone, toast } from "../ui.mjs";
 import { tr, N_ } from "../i18n.mjs";
-import { parRegle } from "../automatismes-calc.mjs";
+import { parRegle, plusJours } from "../automatismes-calc.mjs";
+import { detailsAvecAnnonce } from "../point-soir-calc.mjs";
 import { choses, lireFaits, noter, reprendre, garde, noms, clientDe, partenaireDe, texteTache, message, resumeChose, jourCourt } from "../automatismes-donnees.mjs";
 import { jourLocal } from "../contexte-org.mjs";
 import { menuGestes } from "./listes-commun.mjs";
 import { ouvrirMessage, NOMS_VARIABLES } from "./messages.mjs";
+
+// Un rappel de la veille noté fait laisse la même trace que le Point du soir (details.pickup_annonce) : le client n'est pas rappelé deux fois.
+// Rend ce qui remet les réservations comme avant (« Annuler »).
+async function noterRappel(chose, cle) {
+  const a = chose.regle.alors;
+  if (a.type !== "message" || a.pour !== "client" || !peut("dossiers.ecrire")) return async () => {};
+  const veille = chose.regle.quand.type === "avant" && chose.regle.quand.jours === 1;
+  if (!veille && cle !== "rappel") return async () => {};
+  const ajd = jourLocal();
+  const avant = [];
+  for (const x of chose.cibles) {
+    const r = x.r && etat.db.reservations.find((y) => y.id === x.id);
+    // Seulement le service d'aujourd'hui ou de demain : un « rappel » écrit des jours avant ne remplace pas celui de la veille.
+    if (!r || !r.date_service || r.date_service < ajd || r.date_service > plusJours(ajd, 1)) continue;
+    const ancienne = (r.details || {}).pickup_annonce;
+    await modifier("reservations", r.id, { details: detailsAvecAnnonce(r.details, { le: new Date().toISOString(), par: "lien", pour: r.date_service }) });
+    avant.push([r.id, ancienne]);
+  }
+  return async () => {
+    for (const [id, ancienne] of avant) {
+      const details = { ...((etat.db.reservations.find((y) => y.id === id) || {}).details || {}) };
+      if (ancienne) details.pickup_annonce = ancienne;
+      else delete details.pickup_annonce;
+      await modifier("reservations", id, { details });
+    }
+  };
+}
 
 const TRANCHE = 20;
 // Le nom lisible de {reste} dans « À compléter dans le texte : … ».
@@ -51,19 +79,23 @@ const vue = { ouvert: null, montre: TRANCHE };
 export async function preparerAutomatismes(liste) {
   poserStyles();
   let toutes = choses(liste);
-  const faits = toutes.length ? await lireFaits(toutes) : new Set();
-  toutes = toutes.filter((c) => !faits.has(c.cle));
+  // Fait ou écarté service par service : la seconde passe ne garde que ce qui ne l'est pas.
+  const marques = toutes.length ? await lireFaits(toutes) : new Set();
+  if (marques.size) toutes = choses(liste, marques);
+  const faits = new Set();
   const ecrire = peut("dossiers.ecrire");
 
   return {
     rendu(redessiner) {
       const restantes = () => toutes.filter((c) => !faits.has(c.cle));
 
-      const marquer = async (chose, statut) => {
+      const marquer = async (chose, statut, modeleCle = chose.regle.alors.type === "message" ? (message(chose) || {}).cle : "") => {
         faits.add(chose.cle);
         redessiner();
+        let remettre;
         try {
           await noter(chose, statut);
+          remettre = statut === "fait" ? await noterRappel(chose, modeleCle) : null;
         } catch (err) {
           faits.delete(chose.cle);
           redessiner();
@@ -75,6 +107,7 @@ export async function preparerAutomatismes(liste) {
           faire: async () => {
             try {
               await reprendre(chose);
+              if (remettre) await remettre();
               faits.delete(chose.cle);
               redessiner();
             } catch (err) {
@@ -88,7 +121,7 @@ export async function preparerAutomatismes(liste) {
         const m = message(chose);
         if (!m) return toast(tr("Le modèle de ce message a été supprimé : ouvrez « Mes automatismes » pour en choisir un autre."), true);
         let note = false;
-        ouvrirMessage({ titre: m.titre, pour: m.pour, cle: m.cle, langue: m.langue, telephone: m.telephone, modeles: m.modeles, vars: m.vars, surEnvoi: () => { if (!note && ecrire) (note = true), marquer(chose, "fait"); } });
+        ouvrirMessage({ titre: m.titre, pour: m.pour, cle: m.cle, langue: m.langue, telephone: m.telephone, modeles: m.modeles, vars: m.vars, surEnvoi: () => { if (!note && ecrire) (note = true), marquer(chose, "fait", m.cle); } });
       };
 
       const ligne = (chose) => {

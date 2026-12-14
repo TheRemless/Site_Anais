@@ -6,11 +6,12 @@ import { tr, langueActive } from "./i18n.mjs";
 import { messagesDefautPour } from "./defauts.mjs";
 import { formatMontant } from "./calc.mjs";
 import { variablesMessage, remplirGabarit, langueClient } from "./operations-calc.mjs";
+import { coordonnees } from "./variables-agence-calc.mjs";
 import { telWhatsApp } from "./partenaires-calc.mjs";
 import { partenaireDeTaxi, chauffeurRegle } from "./voucher-rapide-calc.mjs";
 import { genresService, genresProposes } from "./genres-service-calc.mjs";
 import { typesPartenaires, nomType } from "./types-partenaires-calc.mjs";
-import { ciblesServices, ciblesVoyages, modelesPour, trouverModele } from "./automatismes-cibles.mjs";
+import { ciblesServices, ciblesVoyages, modelesPour, modelesRemplissables, trouverModele } from "./automatismes-cibles.mjs";
 import { reglesDe, produire, variablesGroupe } from "./automatismes-calc.mjs";
 
 // Une réservation par service là où l'entreprise en a ; sinon (l'agence sur mesure), le voyage d'un dossier.
@@ -40,7 +41,8 @@ export const sourcesModeles = () => ({
   // L'entreprise dont les clients lisent l'anglais n'en reçoit jamais en français.
   defauts: messagesDefautPour(reglages()).filter((m) => langueClient(reglages()) !== "en" || m.langue !== "fr"),
 });
-export const modeles = (pour) => modelesPour(pour, sourcesModeles());
+// La liste offerte à une règle : sans les messages qu'elle ne sait pas remplir. `modele` retrouve les autres, pour le dire.
+export const modeles = (pour) => modelesRemplissables(modelesPour(pour, sourcesModeles()));
 export const modele = (id, pour) => trouverModele(id, pour, sourcesModeles());
 
 // Les noms lisibles qu'une phrase cite ; vide pour ce qui n'existe plus.
@@ -64,7 +66,7 @@ export function choses(liste = null, faits = null) {
 // ---- Les variables d'une chose à faire ---------------------------------------------------------------------------------------------------
 const entreprise = () => {
   const e = reglages().emetteur || {};
-  return { nom: e.nom || (entiteActive() || {}).nom || "", telephone: e.telephone || "", lien_avis: (e.lien_avis || "").trim(), devise: reglages().devise || "" };
+  return { ...coordonnees(reglages()), nom: e.nom || (entiteActive() || {}).nom || "", telephone: e.telephone || "", lien_avis: (e.lien_avis || "").trim(), devise: reglages().devise || "" };
 };
 
 export function partenaireDe(chose) {
@@ -120,34 +122,34 @@ export const resumeChose = (chose) => {
 
 // ---- Fait ou écarté --------------------------------------------------------------------------------------------------------------------------
 // En base (migration 355), la même chose sur tous les appareils. Tant qu'elle n'est pas appliquée, sur l'appareil, et l'écran le dit.
-const CLE_LOCALE = () => `gestion-automatismes-faits:${etat.entiteId}`;
 const GARDE_LOCALE_JOURS = 400;
-function lireLocal() {
+function lireLocal(entiteId = etat.entiteId) {
   try {
-    const o = JSON.parse(localStorage.getItem(CLE_LOCALE()) || "{}");
+    const o = JSON.parse(localStorage.getItem(cleDeStockage(entiteId)) || "{}");
     return o && typeof o === "object" ? o : {};
   } catch {
     return {};
   }
 }
-function ecrireLocal(o) {
+function ecrireLocal(o, entiteId = etat.entiteId) {
   const limite = Date.now() - GARDE_LOCALE_JOURS * 86400000;
   try {
-    localStorage.setItem(CLE_LOCALE(), JSON.stringify(Object.fromEntries(Object.entries(o).filter(([, v]) => Date.parse(v.le) > limite))));
+    localStorage.setItem(cleDeStockage(entiteId), JSON.stringify(Object.fromEntries(Object.entries(o).filter(([, v]) => Date.parse(v.le) > limite))));
   } catch {
     // stockage refusé : la marque vaut tant que la page reste ouverte
   }
 }
 
 // `partage` : faux tant que la base ne garde pas les marques (sur cet appareil seulement). `erreur` : les marques n'ont pas pu être relues.
-export const garde = { partage: true, erreur: false };
+export const garde = { partage: true, erreur: false, remontee: null };
 
+// Les marques de l'appareil sont rendues tout de suite et remontées en base ensuite, sans retenir l'écran (`garde.remontee` : la fin de l'envoi).
 export async function lireFaits(liste) {
   const entiteId = etat.entiteId;
   let serveur = [];
   garde.erreur = false;
   try {
-    serveur = await etat.store.automatismesFaits(entiteId, liste.map((c) => c.cle));
+    serveur = await etat.store.automatismesFaits(entiteId, liste.flatMap((c) => c.marques));
   } catch (err) {
     console.warn(err);
     garde.erreur = true;
@@ -155,37 +157,44 @@ export async function lireFaits(liste) {
   garde.partage = serveur !== null;
   const local = lireLocal();
   // La base est prête : ce qui attendait sur l'appareil la rejoint.
-  if (serveur && !garde.erreur && Object.keys(local).length && peut("dossiers.ecrire")) {
-    for (const [cle, v] of Object.entries(local)) {
-      try {
-        // null : la table manque toujours, la marque reste sur l'appareil.
-        if ((await etat.store.noterAutomatisme({ entite_id: entiteId, dossier_id: v.dossier_id, cle, statut: v.statut })) === null) {
-          garde.partage = false;
-          break;
-        }
-        delete local[cle];
-      } catch (err) {
-        console.warn(err);
-        // Le dossier n'existe plus : la marque n'a plus rien à garder.
-        if (err && (err.code === "23503" || err.code === "42501")) delete local[cle];
-      }
+  if (serveur && !garde.erreur && Object.keys(local).length && peut("dossiers.ecrire")) garde.remontee = garde.remontee || remonter(entiteId).finally(() => (garde.remontee = null));
+  return new Set([...(serveur || []).map((x) => x.cle), ...Object.keys(local)]);
+}
+
+const cleDeStockage = (entiteId) => `gestion-automatismes-faits:${entiteId}`;
+async function remonter(entiteId) {
+  for (const [cle, v] of Object.entries(lireLocal(entiteId))) {
+    // Reprise entre-temps (« Annuler ») : la marque ne remonte plus.
+    if (!lireLocal(entiteId)[cle]) continue;
+    try {
+      // null : la table manque toujours, la marque reste sur l'appareil.
+      if ((await etat.store.noterAutomatisme({ entite_id: entiteId, dossier_id: v.dossier_id, cle, statut: v.statut })) === null) return void (garde.partage = false);
+    } catch (err) {
+      console.warn(err);
+      // Le dossier n'existe plus : la marque n'a plus rien à garder.
+      if (!err || (err.code !== "23503" && err.code !== "42501")) continue;
     }
-    ecrireLocal(local);
+    const reste = lireLocal(entiteId);
+    delete reste[cle];
+    ecrireLocal(reste, entiteId);
   }
-  return new Set([...(serveur || []).map((x) => x.cle), ...Object.keys(lireLocal())]);
 }
 
 export async function noter(chose, statut) {
-  const ligne = { entite_id: etat.entiteId, dossier_id: chose.dossierId, cle: chose.cle, statut };
-  if ((await etat.store.noterAutomatisme(ligne)) !== null) return;
-  garde.partage = false;
-  ecrireLocal({ ...lireLocal(), [chose.cle]: { statut, dossier_id: chose.dossierId, le: new Date().toISOString() } });
+  for (const cle of chose.marques) {
+    const ligne = { entite_id: etat.entiteId, dossier_id: chose.dossierId, cle, statut };
+    if ((await etat.store.noterAutomatisme(ligne)) !== null) continue;
+    garde.partage = false;
+    ecrireLocal({ ...lireLocal(), [cle]: { statut, dossier_id: chose.dossierId, le: new Date().toISOString() } });
+  }
 }
 export async function reprendre(chose) {
-  const local = lireLocal();
-  if (local[chose.cle]) {
-    delete local[chose.cle];
-    ecrireLocal(local);
+  for (const cle of chose.marques) {
+    const local = lireLocal();
+    if (local[cle]) {
+      delete local[cle];
+      ecrireLocal(local);
+    }
+    await etat.store.oublierAutomatisme(etat.entiteId, cle);
   }
-  await etat.store.oublierAutomatisme(etat.entiteId, chose.cle);
 }

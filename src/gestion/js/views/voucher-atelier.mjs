@@ -8,7 +8,7 @@ const ajoutsDe = (d, section) => ((d && d.ajouts) || []).filter((a) => a.section
 
 // Un ajout prêt à imprimer : { libelle, valeur } (libellé et valeur déjà remplis), ou null quand il n'a rien à dire.
 function lireAjout(a, vars, langue) {
-  const libelle = texteAjout(a.libelle, langue);
+  const libelle = remplirAjout(texteAjout(a.libelle, langue), vars) || "";
   const brut = texteAjout(a.texte, langue);
   const valeur = remplirAjout(brut, vars);
   if (valeur === null || (!libelle && !valeur)) return null;

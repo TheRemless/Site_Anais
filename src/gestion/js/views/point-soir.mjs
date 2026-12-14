@@ -68,7 +68,7 @@ export async function noterAnnonce(r, par) {
   const le = new Date().toISOString();
   if (peut("dossiers.ecrire")) {
     try {
-      await modifier("reservations", r.id, { details: detailsAvecAnnonce(courante(r).details, { le, par }) });
+      await modifier("reservations", r.id, { details: detailsAvecAnnonce(courante(r).details, { le, par, pour: courante(r).date_service }) });
       tracesLocales.delete(r.id);
       return true;
     } catch (err) {

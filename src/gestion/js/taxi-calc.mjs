@@ -204,7 +204,7 @@ export function commissionsParChauffeur(liste) {
 // variablesMessage (date dans la langue du message), un morceau vide est omis.
 export const ligneCommission = (v) => `• ${[v.date, v.prestation, v.client, v.prix].filter((x) => String(x || "").trim()).join(" · ")}`;
 // Variables du message « commissions » : {contact} (Mr. Brown) et {courses}, une ligne par course. `parCourse` : les variablesMessage de chaque course.
-export const varsCommissions = (parCourse) => ({ contact: (parCourse[0] && parCourse[0].contact) || "", courses: parCourse.map(ligneCommission).join("\n") });
+export const varsCommissions = (parCourse) => ({ contact: (parCourse[0] && parCourse[0].contact) || "", ...(parCourse[0] && parCourse[0].entreprise ? { entreprise: parCourse[0].entreprise } : {}), courses: parCourse.map(ligneCommission).join("\n") });
 
 // Valeurs à enregistrer quand Anaïs saisit la commission annoncée par Mr. Brown. `recue` : il l'a déjà donnée.
 export function valeursCommission(texte, { recue = false, date = "" } = {}) {

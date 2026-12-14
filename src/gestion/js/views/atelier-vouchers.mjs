@@ -5,8 +5,8 @@
 import { etat, reglages, entiteActive, enregistrerReglages, peut, modeExcursions, modeTaxi, organisationActiveId, poserGarde } from "../etat.mjs";
 import { h, champ, confirmer, toast, icone } from "../ui.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
-import { sectionsDe, coucheDe, fusionner, avecCouche, porteesReglees, ordreSection, estMasque, libelleChoisi, nouvelIdAjout, texteAjout, MAX_AJOUTS, LONGUEUR_LIBELLE, LONGUEUR_TEXTE } from "../atelier-calc.mjs";
-import { boutonsVariables, variableDuChamp, variablesInconnues, VARIABLES_VOUCHER } from "../variables-agence-calc.mjs";
+import { sectionsDe, coucheDe, fusionner, avecCouche, porteesReglees, ordreSection, estMasque, libelleChoisi, nouvelIdAjout, texteAjout, LIGNES_ESSENTIELLES, MAX_AJOUTS, LONGUEUR_LIBELLE, LONGUEUR_TEXTE } from "../atelier-calc.mjs";
+import { boutonsVariables, variableDuChamp, variablesInconnues, VARIABLES_VOUCHER, RE_VARIABLE_CHAMP } from "../variables-agence-calc.mjs";
 import { textesVoucher, LANGUES_VOUCHER } from "../textes-voucher.mjs";
 import { genresService, genresProposes } from "../genres-service-calc.mjs";
 import { prestataires } from "../apporteurs-calc.mjs";
@@ -218,11 +218,11 @@ export function vueAtelier() {
     texte.value = (courant().texte || {})[langue] || "";
     const alerte = h("p", { class: "bandeau-info", role: "status" });
     const majAlerte = () => {
-      const inconnues = variablesInconnues(texte.value, VARIABLES_VOUCHER, defs);
+      const inconnues = variablesInconnues(`${libelle.value} ${texte.value}`, VARIABLES_VOUCHER, defs);
       alerte.hidden = !inconnues.length;
       alerte.textContent = inconnues.length ? tr("Variables inconnues pour un voucher : {liste}. Corrigez-les avant d'enregistrer.", { liste: inconnues.map((k) => `{${k}}`).join(" ") }) : "";
     };
-    libelle.addEventListener("input", () => changer("libelle", libelle.value));
+    libelle.addEventListener("input", () => (changer("libelle", libelle.value), majAlerte()));
     texte.addEventListener("input", () => (changer("texte", texte.value), majAlerte()));
     majAlerte();
     return [
@@ -268,7 +268,12 @@ export function vueAtelier() {
     const nom = libelleChoisi(d, l.id, langue) || commun || tr(l.nom);
     const titre = l.cle ? nom : tr(l.nom);
     const change = (ici.masques && l.id in ici.masques) || (ici.libelles && l.id in ici.libelles) || (l.heure && ici.environ);
-    const coche = h("input", { type: "checkbox", id: `at-v-${section.id}-${l.id}`, checked: !estMasque(d, l.id), onchange: () => masquer(l.id, coche.checked) });
+    const coche = h("input", { type: "checkbox", id: `at-v-${section.id}-${l.id}`, checked: !estMasque(d, l.id), onchange: async () => {
+      // L'argent, l'heure et le lieu ne disparaissent pas d'un voucher sans le dire.
+      const essentiel = LIGNES_ESSENTIELLES[l.id];
+      if (!coche.checked && essentiel && !(await confirmer(tr("Masquer « {nom} » ? Le client ne verra plus {quoi} sur ces vouchers.", { nom: titre, quoi: tr(essentiel) }), tr("Masquer"), true))) return void (coche.checked = true);
+      masquer(l.id, coche.checked);
+    } });
     const i = ordre.indexOf(l.id);
     const modifiable = l.cle || l.heure;
     const cle = `${section.id}/${l.id}`;
@@ -369,8 +374,47 @@ export function vueAtelier() {
     poser({});
     dessiner();
   });
+  // Le premier ajout, tous modèles et portées confondus, dont une variable ne serait pas remplie. `champs` : ceux de l'agence, null s'ils
+  // n'ont pas pu être lus (leurs variables ne sont alors pas jugées).
+  const ajoutFautif = (champs) => {
+    for (const m of modeles) {
+      for (const p of [{ type: "entreprise", id: "" }, ...porteesReglees(edites, m)]) {
+        for (const a of coucheDe(edites, m, p).ajouts || []) {
+          for (const l of LANGUES_VOUCHER.map((x) => x.code)) {
+            const inconnues = variablesInconnues(`${(a.libelle || {})[l] || ""} ${(a.texte || {})[l] || ""}`, VARIABLES_VOUCHER, champs || []).filter((k) => champs || !RE_VARIABLE_CHAMP.test(k));
+            if (inconnues.length) return { modele: m, portee: p, ajout: a, langue: l, inconnues };
+          }
+        }
+      }
+    }
+    return null;
+  };
+  // Y mène : le modèle, la portée, la langue et l'ajout ouvert. Le refus est dit sous le texte lui-même : un message volant couvrirait le
+  // bouton au téléphone, et la barre d'enregistrement n'y montre pas son état.
+  const montrerAjout = (f) => {
+    modele = f.modele;
+    portee = f.portee;
+    langue = f.langue;
+    selModele.value = modele;
+    selLangue.value = langue;
+    ouverte = `${f.ajout.section}/${f.ajout.id}`;
+    corps.dataset.vue = "lignes";
+    [...onglets.children].forEach((b, i) => b.setAttribute("aria-pressed", i ? "false" : "true"));
+    dessiner();
+    const zoneTexte = lignes.querySelector(`[data-id="${f.ajout.id}"] textarea`);
+    const alerte = lignes.querySelector(`[data-id="${f.ajout.id}"] .at-edition .bandeau-info`);
+    if (!zoneTexte || !alerte) return;
+    alerte.hidden = false;
+    alerte.textContent = tr("Rien n'est enregistré. Variables inconnues pour un voucher : {liste}. Corrigez le texte ouvert.", { liste: f.inconnues.map((k) => `{${k}}`).join(" ") });
+    zoneTexte.focus({ preventScroll: true });
+    alerte.scrollIntoView({ block: "center" });
+  };
   enregistrer.addEventListener("click", async () => {
     enregistrer.disabled = true;
+    const fautif = ajoutFautif(await chargerChamps().then((d) => d || [], () => null));
+    if (fautif) {
+      return montrerAjout(fautif);
+    }
     const atelier = (edites.voucher || {}).atelier;
     const voucher = { ...((reglages() || {}).voucher || {}) };
     if (atelier) voucher.atelier = atelier;

@@ -2247,12 +2247,17 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     // Une table ou une fonction pas encore créée (migration pas appliquée) : aucun champ, aucun import (l'écran le dit), rien ne casse.
     // « Mes automatismes » (migration 355) : ce qui a été fait ou écarté. null tant que la migration n'est pas appliquée (l'écran le garde
     // alors sur l'appareil). Par paquets : les clés sont longues et vont dans l'adresse.
+    // Lecture bornée par les marques de l'entreprise, jamais par le nombre de réservations : les plus récentes, mille par requête, dix au plus.
     async automatismesFaits(entiteId, cles) {
+      if (!cles.length) return [];
+      const voulues = new Set(cles);
       const out = [];
-      for (let i = 0; i < cles.length; i += 60) {
-        const { data, error } = await sb.from("automatismes_faits").select("cle, statut").eq("entite_id", entiteId).in("cle", cles.slice(i, i + 60));
+      for (let page = 0; page < 10; page++) {
+        const { data, error } = await sb.from("automatismes_faits").select("cle, statut").eq("entite_id", entiteId).order("cree_le", { ascending: false }).order("id").range(page * 1000, page * 1000 + 999);
         if (error && (error.code === "42P01" || error.code === "PGRST205")) return null;
-        out.push(...verifie({ data, error }));
+        const lot = verifie({ data, error });
+        out.push(...lot.filter((x) => voulues.has(x.cle)));
+        if (lot.length < 1000) break;
       }
       return out;
     },

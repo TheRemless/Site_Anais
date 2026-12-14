@@ -7,7 +7,9 @@ import { jourLocal } from "../contexte-org.mjs";
 import { heuresRappels } from "../rappels-etat.mjs";
 import * as A from "../automatismes-calc.mjs";
 import { cibles, clientDe, modeles, modele, noms, modeRegles, lireFaits, garde, texteTache, message, texteMessage, resumeChose, jourCourt } from "../automatismes-donnees.mjs";
+import { chargerChamps } from "./champs.mjs";
 import { genresService, genresProposes } from "../genres-service-calc.mjs";
+import { variablesNonRemplies } from "../variables-agence-calc.mjs";
 import { typesPartenaires, nomType } from "../types-partenaires-calc.mjs";
 
 const CSS = `
@@ -53,6 +55,12 @@ const rafraichir = () => window.dispatchEvent(new HashChangeEvent("hashchange"))
 const peutRegler = () => peut("reglages.ecrire");
 const maj = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 const bruts = () => (Array.isArray(reglages().automatismes) ? reglages().automatismes : []);
+
+// Les mots entre accolades qu'une règle laisserait tels quels, dans sa tâche, son texte ou son message type.
+const nonRemplies = (alors, defs = null) => {
+  const texte = alors.type === "tache" ? alors.texte : alors.modele ? (modele(alors.modele, alors.pour) || {}).corps : alors.texte;
+  return variablesNonRemplies(texte || "", "automatisme", defs).map((k) => `{${k}}`).join(" ");
+};
 
 async function ecrireRegles(liste, versionLue) {
   await enregistrerReglages({ ...reglages(), automatismes: liste }, versionLue);
@@ -219,9 +227,11 @@ async function ouvrirRegle(regle = null) {
       const courant = f.modele ? modele(f.modele, f.pour) : null;
       if (courant) f.modele = courant.id;
       const LANGUES = { fr: "Français", en: "English", th: "ไทย" };
+      // Le modèle déjà choisi reste nommé, même s'il n'est plus offert (un mot que la règle ne remplit pas y a été ajouté).
+      const offerts = courant && !dispo.some((m) => m.id === courant.id) ? [courant, ...dispo] : dispo;
       const sel = liste([
         option("", tr("Écrire mon propre texte"), f.modele),
-        dispo.length ? h("optgroup", { label: tr("Vos messages types") }, dispo.map((m) => option(m.id, `${m.titre} (${LANGUES[m.langue] || m.langue})`, f.modele))) : null,
+        offerts.length ? h("optgroup", { label: tr("Vos messages types") }, offerts.map((m) => option(m.id, `${m.titre} (${LANGUES[m.langue] || m.langue})`, f.modele))) : null,
         f.modele && !courant ? option(f.modele, tr("(supprimé)"), f.modele) : null,
       ].filter(Boolean), f.modele, (v) => { f.modele = v; dessinerAlors(); });
       corps.push(champ(tr("Texte du message"), sel));
@@ -249,7 +259,9 @@ async function ouvrirRegle(regle = null) {
     const x = neuve();
     erreur.textContent = "";
     if (!x) return;
-    const complete = !A.erreurRegle(saisie(), { modeles: modeles(f.pour).map((m) => m.id) });
+    const complete = !A.erreurRegle(saisie(), { modeles: idsModeles() });
+    const restes = nonRemplies(saisie().alors);
+    erreur.textContent = restes ? tr("La règle ne sait pas remplir {liste} : ces mots partiraient tels quels. Changez de message ou de texte.", { liste: restes }) : "";
     phrase.textContent = A.phraseRegle({ ...x, quand: { ...x.quand, jours: Number(f.jours) || 0 } }, noms(f.pour), mode);
     if (!complete) return zoneApercu.replaceChildren(h("h3", null, tr("Aperçu")), h("p", { class: "aide" }, tr("Complétez la phrase pour voir ce qu'elle donnerait.")));
     const { aujourdhui, aVenir } = A.apercu({ regle: x, cibles: touslescibles, ajd, mode, faits });
@@ -270,10 +282,16 @@ async function ouvrirRegle(regle = null) {
     if (x.quand.type === "paiement" && !peut("finances.voir")) corps.push(h("p", { class: "aide" }, tr("Vous n'avez pas le droit de voir les montants : cette règle ne vous montrera rien.")));
     zoneApercu.replaceChildren(...corps);
   }
+  function idsModeles() {
+    return [...modeles(f.pour).map((m) => m.id), ...(f.modele && modele(f.modele, f.pour) ? [f.modele] : [])];
+  }
   const enregistrer = async (e) => {
     e.preventDefault();
-    const refus = A.erreurRegle(saisie(), { modeles: modeles(f.pour).map((m) => m.id) });
+    const refus = A.erreurRegle(saisie(), { modeles: idsModeles() });
     if (refus) return (erreur.textContent = tr(refus));
+    // Les champs de l'agence non lus (hors ligne) : leurs variables ne sont pas jugées.
+    const restes = nonRemplies(saisie().alors, await chargerChamps().then((d) => d || [], () => null));
+    if (restes) return (erreur.textContent = tr("La règle ne sait pas remplir {liste} : ces mots partiraient tels quels. Changez de message ou de texte.", { liste: restes }));
     const x = neuve();
     const liste_ = bruts();
     const i = liste_.findIndex((r) => r && r.id === id);
@@ -349,12 +367,15 @@ export async function vueAutomatismes() {
   // Ce que chaque règle demande aujourd'hui, moins ce qui est déjà fait.
   const parRegle = new Map(regles.map((r) => [r.id, A.produire({ regles: [{ ...r, actif: true }], cibles: toutes, ajd, mode })]));
   const faits = await lireFaits([...parRegle.values()].flat());
+  if (faits.size) for (const r of regles) parRegle.set(r.id, A.produire({ regles: [{ ...r, actif: true }], cibles: toutes, ajd, mode, faits }));
 
   const etatDe = (r) => {
     if (!r.actif) return [tr("En pause : elle ne demande rien."), ""];
     if (r.alors.type === "message" && r.alors.modele && !modele(r.alors.modele, r.alors.pour)) return [tr("Son message type a été supprimé : choisissez-en un autre."), "alerte"];
     if (r.si.partenaire && !etat.db.partenaires.some((p) => p.id === r.si.partenaire)) return [tr("Son partenaire n'existe plus : elle ne demande rien."), "alerte"];
-    const n = parRegle.get(r.id).filter((c) => !faits.has(c.cle)).length;
+    const restes = nonRemplies(r.alors);
+    if (restes) return [tr("Son texte contient {liste}, que la règle ne sait pas remplir : modifiez-la.", { liste: restes }), "alerte"];
+    const n = parRegle.get(r.id).length;
     return [n ? pluriel(n, N_("Aujourd'hui : {n} chose à faire"), N_("Aujourd'hui : {n} choses à faire")) : tr("Aujourd'hui : rien"), ""];
   };
 

@@ -74,22 +74,39 @@ function modeleDe(r, sources, taxi) {
 }
 
 // ---- Les réglages de l'atelier (14.12.2026) ----------------------------------------------------------------------------------------------
+// Le modèle de l'atelier (la confirmation de réservation selon le règlement) et le genre : ce qui choisit la disposition d'un voucher.
+function choixDisposition(r, type, prestation, regl) {
+  const genre = genreDeService(genresService(regl), r, prestation);
+  return { modele: estBookingConfirmation(r, type, regl) ? "confirmation" : type, genre: genre ? genre.cle : "" };
+}
 // La disposition d'aujourd'hui pour ce service : celle de l'entreprise, puis de son genre, puis de son partenaire.
 export function dispositionDuVoucher(r, type, prestation, regl = reglages()) {
-  const modele = estBookingConfirmation(r, type, regl) ? "confirmation" : type;
-  const genre = genreDeService(genresService(regl), r, prestation);
-  return dispositionReglee(regl, modele, { genre: genre ? genre.cle : "", partenaire: r.partenaire_id || "" });
+  const { modele, genre } = choixDisposition(r, type, prestation, regl);
+  return dispositionReglee(regl, modele, { genre, partenaire: r.partenaire_id || "" });
 }
-// Un voucher parti garde la disposition de son envoi (vide : celle du départ), tant que son service et sa langue ne changent pas.
-// null : rien n'est gardé, la disposition d'aujourd'hui s'applique.
-export function dispositionGelee(r, langue) {
+// Un voucher parti garde la disposition de son envoi (vide : celle du départ), tant que son service, sa langue, son modèle et son genre ne
+// changent pas. null : rien n'est gardé, la disposition d'aujourd'hui s'applique.
+export function dispositionGelee(r, langue, type, prestation, regl = reglages()) {
   const fige = r.details && r.details.voucher_fige;
-  if (fige) return valeursFigees(r) && (fige.valeurs.langue || "en") === langue ? fige.valeurs.mise_en_page || {} : null;
-  return r.details && r.details.envois && r.details.envois.client ? {} : null;
+  if (!fige) return r.details && r.details.envois && r.details.envois.client ? {} : null;
+  if (!valeursFigees(r) || (fige.valeurs.langue || "en") !== langue) return null;
+  // Une trace d'avant l'atelier n'a pas `mise_en_page_de` : elle n'a aucune disposition à elle, celle du départ.
+  const { mise_en_page_de: de, mise_en_page: mep } = fige.valeurs;
+  if (de) {
+    const c = choixDisposition(r, type, prestation, regl);
+    if (de !== `${c.modele}|${c.genre}`) return null;
+  }
+  return mep || {};
+}
+// La disposition que l'image de ce voucher aura : celle gardée à l'envoi, sinon celle d'aujourd'hui. `x` vient de vouchersDuDossier.
+export function dispositionAffichee(x, { textesAJour = false, regl = reglages() } = {}) {
+  const r = x.reservation;
+  const prestation = sourcesVoucher(r, x.prestation || null).prestation;
+  return (textesAJour ? null : dispositionGelee(r, langueDeLaReservation(r, regl), x.type, prestation, regl)) || dispositionDuVoucher(r, x.type, prestation, regl);
 }
 // Les champs de l'agence écrits sur un voucher par un texte ajouté : leur changement le fait repasser « à renvoyer ».
-function champsImprimes(mep, r, dossier, client) {
-  const cles = variablesDeDisposition(mep).filter((k) => RE_VARIABLE_CHAMP.test(k)).sort();
+function champsImprimes(mep, langue, r, dossier, client) {
+  const cles = variablesDeDisposition(mep, langue).filter((k) => RE_VARIABLE_CHAMP.test(k)).sort();
   if (!cles.length) return "";
   const vars = variablesChamps({ reservation: r, dossier, client });
   return `champs:${cles.map((k) => `${k}=${vars[k] || ""}`).join("|")}`;
@@ -174,7 +191,7 @@ function empreinteDuDossier(d) {
     // l'empreinte d'avant le lot ne change pas.
     const langue = langueDeLaReservation(r, reglages(), voisines.filter((x) => x.id !== r.id));
     const gardee = mep || (r.details && r.details.voucher_fige && r.details.voucher_fige.valeurs && r.details.voucher_fige.valeurs.mise_en_page);
-    return empreinteVoucher({ reservation: r, client: ctx.client, statut: statutEmpreinte(paiementDuService(r, { resume: ctx.res })), devise: ctx.devise, options: [empreinteOptions(r), langue === "en" ? "" : `langue:${langue}`, champsImprimes(gardee, r, d, ctx.client)].filter(Boolean).join("|") });
+    return empreinteVoucher({ reservation: r, client: ctx.client, statut: statutEmpreinte(paiementDuService(r, { resume: ctx.res })), devise: ctx.devise, options: [empreinteOptions(r), langue === "en" ? "" : `langue:${langue}`, champsImprimes(gardee, langue, r, d, ctx.client)].filter(Boolean).join("|") });
   };
 }
 
@@ -185,7 +202,7 @@ export function textesPerimes(x, regl = reglages()) {
   const src = sourcesVoucher(r, x.prestation || null);
   const langue = langueDeLaReservation(r, regl);
   // La mise en page de l'atelier : « mise_en_page » dans la liste quand elle a changé depuis l'envoi.
-  const gelee = dispositionGelee(r, langue);
+  const gelee = dispositionGelee(r, langue, x.type, src.prestation, regl);
   const mep = gelee && !memeDisposition(gelee, dispositionDuVoucher(r, x.type, src.prestation, regl)) ? ["mise_en_page"] : [];
   if (!src.textes || src.langue !== langue) return mep;
   const booking = estBookingConfirmation(r, x.type, regl);
@@ -210,8 +227,10 @@ export function figerVoucher(x, date = aujourdhui(), { textesAJour = false } = {
   const textes = gardes || { ...textesFiges(textesVoucher(regl, langue), estBookingConfirmation(r, modele, regl)), ...(estBookingConfirmation(r, modele, regl) ? {} : textesDeFin(regl, langue)) };
   // La mise en page part avec le voucher : un réglage changé ensuite dans l'atelier ne le touche pas. Rien à garder sans réglage.
   // La même règle que l'image (dispositionGelee) : la trace dit toujours ce qui est réellement parti.
-  const mep = (textesAJour ? null : dispositionGelee(r, langue)) || dispositionDuVoucher(r, modele, src.prestation, regl);
-  const valeurs = { modele, prestation: extraitPrestation(src.prestation), trajet: extraitTrajet(src.trajet), partenaire: extraitPartenaire(src.partenaire), langue, textes, ...(coucheVide(mep) ? {} : { mise_en_page: mep }) };
+  const type = x.type || modele;
+  const mep = (textesAJour ? null : dispositionGelee(r, langue, type, src.prestation, regl)) || dispositionDuVoucher(r, type, src.prestation, regl);
+  const choix = choixDisposition(r, type, src.prestation, regl);
+  const valeurs = { modele, prestation: extraitPrestation(src.prestation), trajet: extraitTrajet(src.trajet), partenaire: extraitPartenaire(src.partenaire), langue, textes, mise_en_page_de: `${choix.modele}|${choix.genre}`, ...(coucheVide(mep) ? {} : { mise_en_page: mep }) };
   const d = etat.db.dossiers.find((y) => y.id === r.dossier_id) || null;
   return voucherFige({ reservation: r, index: x.index, numero: x.numero, empreinte: empreinteDuDossier(d)(r, mep), valeurs, date, avant: (r.details && r.details.voucher_fige) || null });
 }
@@ -306,7 +325,7 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
   const figes = !contexte.textesAJour && srcFigee && srcFigee.langue === langue && srcFigee.textes ? srcFigee.textes : null;
   const t = textesVoucher(regl, langue, figes);
   // La mise en page de l'atelier : celle imposée par l'aperçu, sinon celle gardée à l'envoi, sinon celle d'aujourd'hui.
-  const imposee = contexte.disposition || (apercu || contexte.textesAJour ? null : dispositionGelee(r, langue));
+  const imposee = contexte.disposition;
   const fin = figes && typeof figes.merci === "string" ? { merci: figes.merci, merci_transfert: figes.merci_transfert, note_transfert: figes.note_transfert } : textesDeFin(regl, langue);
   // Le catalogue n'est écrit que dans sa langue : seul l'anglais en traduit des morceaux (voucher-mots.mjs).
   const traduit = mots.traduitDuCatalogue;
@@ -328,7 +347,7 @@ export function renderVoucher({ reservation: r, prestation: pLive, type, index, 
   const p = src.prestation;
   const trajet = contexte.trajet || src.trajet;
   const compagnie = src.partenaire;
-  const dispo = imposee || dispositionDuVoucher(r, type, p, regl);
+  const dispo = imposee || (apercu || contexte.textesAJour ? null : dispositionGelee(r, langue, type, p, regl)) || dispositionDuVoucher(r, type, p, regl);
   // L'intitulé d'une ligne : celui écrit dans l'atelier pour ce modèle, sinon le texte commun.
   const lib = (id, cle = id) => libelleChoisi(dispo, id, langue) || t(cle);
   const montre = (id, noeud) => (estMasque(dispo, id) ? null : noeud);

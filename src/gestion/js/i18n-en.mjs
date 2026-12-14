@@ -4795,3 +4795,6 @@ for (const [k, v] of Object.entries(EN_REGLES)) if (!(k in EN)) EN[k] = v;
 // Prix par saison, paliers, âges et champs des fiches : traductions à part, sans remplacer une clé déjà là.
 import { EN_PRIX } from "./i18n-en-prix.mjs";
 for (const [k, v] of Object.entries(EN_PRIX)) if (!(k in EN)) EN[k] = v;
+// Corrections de relecture des lots documents et automatismes (14.12.2026) : traductions à part, sans remplacer une clé déjà là.
+import { EN_DOCS_CORRECTIONS } from "./i18n-en-docs-corrections.mjs";
+for (const [k, v] of Object.entries(EN_DOCS_CORRECTIONS)) if (!(k in EN)) EN[k] = v;

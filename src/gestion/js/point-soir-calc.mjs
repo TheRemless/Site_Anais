@@ -141,10 +141,16 @@ export function fenetreDepuis(dernierEntrant, maintenant = Date.now()) {
 //   - « incertain » : résultat inconnu (délai dépassé) ou trace pas écrite après un envoi ; le bouton reste bloqué.
 // Elle n'efface rien d'autre.
 const PARS = ["direct", "lien", "incertain"];
-export const detailsAvecAnnonce = (details, { le, par }) => ({ ...(details || {}), pickup_annonce: { le, par: PARS.includes(par) ? par : "lien" } });
+export const detailsAvecAnnonce = (details, { le, par, pour }) => ({ ...(details || {}), pickup_annonce: { le, par: PARS.includes(par) ? par : "lien", ...(pour ? { pour } : {}) } });
+// La trace vaut pour la date annoncée (`pour`) : un service déplacé se rappelle à nouveau. Trace d'avant, sans `pour` : partie plus de deux
+// jours avant le service, elle annonçait une autre date.
 export const annonceDe = (r) => {
   const a = r && r.details && r.details.pickup_annonce;
-  return a && typeof a.le === "string" ? a : null;
+  if (!a || typeof a.le !== "string") return null;
+  const jour = r.date_service;
+  if (!jour) return a;
+  if (a.pour) return a.pour === jour ? a : null;
+  return Date.parse(jour) - Date.parse(a.le.slice(0, 10)) > 2 * 86400000 ? null : a;
 };
 // Ce que l'écran fait de la trace : `bloque` (incertain : le bouton d'envoi reste éteint, seul « Renvoyer quand même » demande une
 // confirmation explicite) et `aConfirmer` (déjà parti ou ouvert : tout nouvel envoi se confirme).
