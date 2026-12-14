@@ -6,6 +6,7 @@
 //   - sans l'option (ou fenêtre fermée) : file guidée, un client à la fois, WhatsApp s'ouvre avec le message prêt (image à joindre par le partage).
 // Rien ne part sans la relecture. Aucun message vers le prestataire. Chaque entreprise garde ses éléments (etat.db est celle de l'entreprise ouverte).
 // Un client ne reçoit jamais deux rappels : la trace details.pickup_annonce est partagée avec le bouton WhatsApp de « Demain » (dashboard).
+import { coordonnees } from "../variables-agence-calc.mjs";
 import { etat, chargerDossier, recharger, modifier, nomClient, peut, reglages, dossiersAnnules, moduleActif, modeTaxi, modeExcursions, entiteActive, partenaireDe, resumeDossier, zoneDeHotel } from "../etat.mjs";
 import { h, icone, toast, confirmer, modal } from "../ui.mjs";
 import { tr, N_, langueActive, pluriel, dateLongue } from "../i18n.mjs";
@@ -54,7 +55,7 @@ export const pointSoirMaintenant = () => moduleActif("reservations") && pointSoi
 const noms = () => nomsInterdits({ partenaires: etat.brut.partenaires, conversations: etat.brut.whatsapp_conversations });
 const whatsappEcrit = () => !!etat.brut && etat.brut.whatsapp_disponible === true && adminsWhatsApp().includes(etat.entiteId);
 const heureCourte = (iso) => formatHeure(iso);
-const entreprise = () => ({ nom: reglages().emetteur.nom || entiteActive().nom, telephone: reglages().emetteur.telephone || "", lien_avis: (reglages().emetteur.lien_avis || "").trim(), devise: reglages().devise || "" });
+const entreprise = () => ({ ...coordonnees(reglages()), nom: reglages().emetteur.nom || entiteActive().nom, telephone: reglages().emetteur.telephone || "", lien_avis: (reglages().emetteur.lien_avis || "").trim(), devise: reglages().devise || "" });
 const courante = (r) => etat.db.reservations.find((x) => x.id === r.id) || r;
 
 // ---- Trace d'un rappel (partagée avec « Demain ») ---------------------------------------------------------------------------------------

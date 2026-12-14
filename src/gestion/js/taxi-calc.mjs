@@ -129,21 +129,21 @@ export function champsBooking({ supplements = [], nom = "", date = "", pickup = 
   ({ pickup, dropoff } = L.lieuxAvecVol(pickup, retour ? "" : dropoff, vol, langue, volDejaDans));
   const rem = String(remarques || "").trim();
   return [
-    { cle: t("b_nom"), valeur: nom },
-    { cle: t("b_date"), valeur: L.dateBookingTexte(date, langue), date: L.dateBooking(date, langue) },
-    { cle: retour ? t("b_pickup_retour") : t("b_pickup"), valeur: pickup },
-    { cle: t("b_heure"), valeur: L.heureBooking(heure, langue) },
-    ...(retour ? [{ cle: t("b_programme"), valeur: retour.programme || "" }, ...(retour.duree ? [{ cle: t("b_duree"), valeur: retour.duree }] : [])] : [{ cle: t("b_dropoff"), valeur: dropoff }]),
+    { id: "nom", cle: t("b_nom"), valeur: nom },
+    { id: "date", cle: t("b_date"), valeur: L.dateBookingTexte(date, langue), date: L.dateBooking(date, langue) },
+    { id: "pickup", cle: retour ? t("b_pickup_retour") : t("b_pickup"), valeur: pickup },
+    { id: "heure", cle: t("b_heure"), valeur: L.heureBooking(heure, langue) },
+    ...(retour ? [{ id: "programme", cle: t("b_programme"), valeur: retour.programme || "" }, ...(retour.duree ? [{ id: "duree", cle: t("b_duree"), valeur: retour.duree }] : [])] : [{ id: "dropoff", cle: t("b_dropoff"), valeur: dropoff }]),
     // Les personnes (et leurs sièges enfant), puis les bagages sur leur propre ligne, seulement s'il y en a (18.11.2026).
-    { cle: t("b_passagers"), valeur: L.passagersTexte(personnes, "", sieges, langue) },
-    ...(L.bagagesLigne(bagages, langue) ? [{ cle: t("b_bagages"), valeur: L.bagagesLigne(bagages, langue) }] : []),
-    ...(String(options || "").trim() ? [{ cle: t("b_options"), valeur: String(options).trim() }] : []),
-    ...supplements.map(([cle, valeur]) => ({ cle: String(cle).toUpperCase(), valeur })),
-    { cle: t("b_prix"), valeur: prixBooking(montant, devise, t) },
-    ...(paiement && paiement.verse > 0 ? [{ cle: t("b_verse"), valeur: montantBooking(paiement.verse, devise) }] : []),
+    { id: "passagers", cle: t("b_passagers"), valeur: L.passagersTexte(personnes, "", sieges, langue) },
+    ...(L.bagagesLigne(bagages, langue) ? [{ id: "bagages", cle: t("b_bagages"), valeur: L.bagagesLigne(bagages, langue) }] : []),
+    ...(String(options || "").trim() ? [{ id: "options", cle: t("b_options"), valeur: String(options).trim() }] : []),
+    ...supplements.map(([cle, valeur]) => ({ id: "champs", cle: String(cle).toUpperCase(), valeur })),
+    { id: "prix", cle: t("b_prix"), valeur: prixBooking(montant, devise, t) },
+    ...(paiement && paiement.verse > 0 ? [{ id: "verse", cle: t("b_verse"), valeur: montantBooking(paiement.verse, devise) }] : []),
     // Tout payé : « BALANCE TO PAY: 0 », jamais rien à encaisser par le chauffeur.
-    ...(paiement && paiement.verse > 0 && paiement.reste !== null && paiement.reste !== undefined ? [{ cle: t("b_reste"), valeur: montantBooking(paiement.reste, devise) }] : []),
-    ...(rem ? [{ cle: t("b_remarques"), valeur: rem }] : []),
+    ...(paiement && paiement.verse > 0 && paiement.reste !== null && paiement.reste !== undefined ? [{ id: "reste", cle: t("b_reste"), valeur: montantBooking(paiement.reste, devise) }] : []),
+    ...(rem ? [{ id: "remarques", cle: t("b_remarques"), valeur: rem }] : []),
   ];
 }
 

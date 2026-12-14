@@ -1,6 +1,7 @@
 // « Genres de service » : ce que l'agence vend, décrit par elle. Pour chaque genre, son nom, sa façon de se comporter (voucher et calculs),
 // son unité de prix et les informations à demander à la réservation, avec de nouveaux champs au besoin, imprimables sur le voucher.
-import { etat, reglages, enregistrerReglages, estSuperAdmin } from "../etat.mjs";
+import { etat, reglages, enregistrerReglages, estSuperAdmin, modeExcursions, modeTaxi } from "../etat.mjs";
+import { MODELES_VOUCHER, SANS_VOUCHER, TITRES_VOUCHER } from "../operations-calc.mjs";
 import { h, champ, modal, toast, confirmer } from "../ui.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { FAMILLES, UNITES, libelleUnite } from "../partenaires-calc.mjs";
@@ -78,6 +79,10 @@ export async function ouvrirGenresService({ ajouter = false, apres = () => {} } 
     const base = h("select", {}, FAMILLES.map(([v, l]) => h("option", { value: v }, tr(l))));
     base.value = g.base;
     base.addEventListener("change", () => (g.base = base.value));
+    // Le modèle de voucher de ses services : « Automatique » le déduit, comme avant, du tarif et de ses mots.
+    const modele = h("select", {}, h("option", { value: "" }, tr("Automatique")), MODELES_VOUCHER.map((m) => h("option", { value: m }, TITRES_VOUCHER[m])), h("option", { value: SANS_VOUCHER }, tr("Pas de voucher")));
+    modele.value = g.modele || "";
+    modele.addEventListener("change", () => (g.modele = modele.value));
     const unite = h("select", {}, Object.keys(UNITES).map((k) => h("option", { value: k }, k ? libelleUnite(k) : tr("sans unité"))));
     unite.value = g.unite;
     unite.addEventListener("change", () => (g.unite = unite.value));
@@ -89,7 +94,8 @@ export async function ouvrirGenresService({ ajouter = false, apres = () => {} } 
       champ(tr("Nom du genre"), nom),
       h("div", { class: "grille-form" },
         champ(tr("Se comporte comme"), base, tr("Choisit le modèle de voucher et la manière de compter.")),
-        champ(tr("Unité du prix"), unite)),
+        champ(tr("Unité du prix"), unite),
+        modeExcursions() && !modeTaxi() ? champ(tr("Modèle de voucher"), modele, tr("Celui de ses tarifs et réservations, sauf choix différent sur l'un d'eux.")) : null),
       h("h3", null, tr("Informations à demander à la réservation")),
       tousLesChamps().length ? null : h("p", { class: "vide-court" }, admin ? tr("Aucun champ pour l'instant : créez le premier.") : tr("Aucun champ pour l'instant. L'administratrice les crée.")),
       champs,
@@ -129,7 +135,7 @@ export async function ouvrirGenresService({ ajouter = false, apres = () => {} } 
 
   const enregistrer = async () => {
     erreur.textContent = "";
-    const propres = genres.map((g) => ({ cle: g.cle, nom: g.nom.trim(), base: g.base, unite: g.unite, champs: g.champs, requis: g.requis }));
+    const propres = genres.map((g) => ({ cle: g.cle, nom: g.nom.trim(), base: g.base, unite: g.unite, champs: g.champs, requis: g.requis, ...(g.modele ? { modele: g.modele } : {}) }));
     const refus = erreurGenres(propres);
     if (refus) return (erreur.textContent = tr(refus));
     try {

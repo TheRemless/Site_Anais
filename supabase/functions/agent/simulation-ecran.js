@@ -1402,6 +1402,83 @@ var RETOURS = [
 var bateauPour = (ile) => new RegExp(`\\b(?:speed ?boats?|boats?|bateaux?|ferry|longtail|islands|island hopping|iles|koh ${ile ? `(?!${ile}\\b)` : ""}\\w+)\\b`);
 var BATEAU = bateauPour("");
 
+// src/gestion/js/variables-agence-calc.mjs
+var NOMS = {
+  client: N_("Nom du client"),
+  prenom: N_("Prénom"),
+  date: N_("Date"),
+  heure: N_("Heure de pickup"),
+  a_heure: N_("« à » et l'heure"),
+  hotel: N_("Hôtel"),
+  lieu: N_("Lieu de pickup"),
+  depose: N_("Lieu de dépose"),
+  dropoff: N_("Lieu de dépose"),
+  personnes: N_("Personnes"),
+  prestation: N_("Service"),
+  partenaire: N_("Partenaire"),
+  contact: N_("Contact du partenaire"),
+  prix: N_("Prix"),
+  reference: N_("Référence"),
+  numero: N_("Numéro"),
+  entreprise: N_("Nom de l'entreprise"),
+  ENTREPRISE: N_("Entreprise en majuscules"),
+  telephone: N_("Téléphone"),
+  whatsapp: N_("WhatsApp"),
+  email: N_("E-mail"),
+  adresse: N_("Adresse"),
+  licence: N_("Licence"),
+  lien_avis: N_("Lien d'avis Google"),
+  pickup: N_("Phrase de pickup"),
+  jour: N_("« trip », « transfer » ou « activity »"),
+  paiement: N_("Phrase de paiement"),
+  bonjour: N_("Formule d'appel"),
+  total: N_("Total"),
+  services: N_("Services"),
+  reste: N_("Montant restant"),
+  echeance: N_("Échéance du solde"),
+  moyens: N_("Moyens de paiement"),
+  signature: N_("Signature"),
+  le_date: N_("« le » et la date d'origine"),
+  raison: N_("Raison"),
+  remboursement: N_("Remboursement"),
+  courses: N_("Liste des courses")
+};
+var CLIENT = ["prenom", "client"];
+var FACTURE = ["bonjour", "prenom", "client", "numero", "total", "entreprise"];
+var PAR_USAGE = {
+  voucher: [...CLIENT, "pickup", "jour", "paiement", "prestation", "date", "heure", "reference", "entreprise", "ENTREPRISE", "telephone", "whatsapp", "email"],
+  reponse: ["bonjour", ...CLIENT, "services", "total", "entreprise", "telephone"],
+  envoi_facture: FACTURE,
+  objet_facture: FACTURE,
+  renvoi_facture: FACTURE,
+  objet_renvoi_facture: FACTURE,
+  envoi_devis: FACTURE,
+  objet_devis: FACTURE,
+  relance_solde: ["bonjour", ...CLIENT, "reste", "reference", "echeance", "moyens", "signature"],
+  commission: ["contact", "date", "prestation", "client", "prix", "entreprise"],
+  commissions: ["contact", "courses", "entreprise"],
+  report_meteo: [...CLIENT, "prestation", "le_date", "raison", "remboursement", "reference", "entreprise"],
+  annulation_meteo: [...CLIENT, "prestation", "le_date", "raison", "remboursement", "reference", "entreprise"]
+};
+
+// src/gestion/js/genres-service-calc.mjs
+var CLE = /^g_[a-z0-9]{4,12}$/;
+var FAMILLES_DE_BASE = ["excursion", "activite", "location", "transfert", "frais", "autre"];
+var MODELES_GENRE = ["billet", "bateau", "transfert", "activite", "location", "aucun"];
+var cles = (l) => [...new Set((Array.isArray(l) ? l : []).filter((c) => typeof c === "string" && c))];
+function genresService(reglages) {
+  const vus = /* @__PURE__ */ new Set();
+  return (Array.isArray((reglages || {}).genres_service) ? reglages.genres_service : []).filter((g) => g && CLE.test(g.cle) && String(g.nom || "").trim() && !vus.has(g.cle) && vus.add(g.cle)).map((g) => {
+    const champs = cles(g.champs);
+    return { cle: g.cle, nom: String(g.nom).trim(), base: FAMILLES_DE_BASE.includes(g.base) ? g.base : "autre", unite: String(g.unite ?? "pp"), champs, requis: cles(g.requis).filter((c) => champs.includes(c)), ...MODELES_GENRE.includes(g.modele) ? { modele: g.modele } : {}, ...g.supprime ? { supprime: true } : {} };
+  });
+}
+function genreDeService(genres, reservation, prestation) {
+  const choisi = ((reservation || {}).details || {}).genre;
+  const cle = choisi || ((prestation || {}).details || {}).genre || "";
+  return genres.find((g) => g.cle === cle && !g.supprime) || null;
+}
+
 // src/gestion/js/operations-calc.mjs
 var STATUTS_RESERVATION = { confirme: N_("Confirmée"), annule: N_("Annulée") };
 var nouvelId2 = () => globalThis.crypto && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
@@ -1606,12 +1683,20 @@ function modeTrajet(trajet) {
   const route = ROUTE.test(m);
   return eau && route ? "mixte" : eau ? "bateau" : route ? "route" : "";
 }
-function typeVoucher(reservation, prestation, partenaire = null, trajet = null) {
+function typeVoucher(reservation, prestation, partenaire = null, trajet = null, genres = []) {
   const choisi = modeleChoisi(reservation);
   if (choisi) return choisi === SANS_VOUCHER ? null : choisi;
-  return typeVoucherDeduit(reservation, prestation, partenaire, trajet);
+  return typeVoucherDeduit(reservation, prestation, partenaire, trajet, genres);
 }
-function typeVoucherDeduit(reservation, prestation, partenaire = null, trajet = null) {
+function modeleDuCatalogue(reservation, prestation, genres = []) {
+  const tarif = modeleChoisi({ details: { modele_voucher: prestation && prestation.details && prestation.details.modele_voucher || "" } });
+  if (tarif) return tarif;
+  const genre = genres.length ? genreDeService(genres, reservation, prestation) : null;
+  return genre && genre.modele ? modeleChoisi({ details: { modele_voucher: genre.modele } }) : "";
+}
+function typeVoucherDeduit(reservation, prestation, partenaire = null, trajet = null, genres = []) {
+  const regle = modeleDuCatalogue(reservation, prestation, genres);
+  if (regle) return regle === SANS_VOUCHER ? null : regle;
   if (reservation.trajet_id) return trajet && modeTrajet(trajet) === "route" ? "transfert" : "billet";
   if (!prestation && partenaire && (partenaire.regles && partenaire.regles.points_embarquement && partenaire.regles.points_embarquement.length || /speed ?boat|ferry/i.test(partenaire.nom || ""))) return "billet";
   const f = prestation ? prestation.famille : "";
@@ -2021,13 +2106,13 @@ function partenaireDeTaxi(partenaires = [], choisiId = null) {
 var chauffeurRegle = (reglages) => reglages && reglages.taxi && reglages.taxi.chauffeur_id || null;
 
 // src/gestion/js/creation-voucher-calc.mjs
-function servicesCreation(lignes, { prestations = [], partenaires = [], trajets = [] } = {}) {
+function servicesCreation(lignes, { prestations = [], partenaires = [], trajets = [], genres = [] } = {}) {
   const prets = lignes.map((l) => l.titre || l.kind === "texte" ? l : { ...l, titre: l.libelle });
   return reservationsDepuisDocument({ dossier_id: "", contenu: { lignes: prets } }, { uid: () => "" }).map(({ reservation: r }) => {
     const prestation = r.prestation_id ? prestations.find((p) => p.id === r.prestation_id) || null : null;
     const partenaire = r.partenaire_id ? partenaires.find((p) => p.id === r.partenaire_id) || null : null;
     const trajet = r.trajet_id ? trajets.find((t) => t.id === r.trajet_id) || null : null;
-    return { cle: r.ligne_id, ligneIds: r.details && r.details.lignes_ids || [r.ligne_id], libelle: r.libelle, date: r.date_service || "", personnes: r.personnes, type: typeVoucher(r, prestation, partenaire, trajet), transfertAuto: typeTransfert(prestation, r, trajet), trajet: !!trajet, pickup: libelleClient(pickupDepuisLibelle(r, prestation, trajet)), dropoff: libelleClient(dropOffDepuisLibelle(r, prestation, trajet)) };
+    return { cle: r.ligne_id, ligneIds: r.details && r.details.lignes_ids || [r.ligne_id], libelle: r.libelle, date: r.date_service || "", personnes: r.personnes, type: typeVoucher(r, prestation, partenaire, trajet, genres), transfertAuto: typeTransfert(prestation, r, trajet), trajet: !!trajet, pickup: libelleClient(pickupDepuisLibelle(r, prestation, trajet)), dropoff: libelleClient(dropOffDepuisLibelle(r, prestation, trajet)) };
   });
 }
 function champsCreation(service, { taxi = false, bebes = 0 } = {}) {
@@ -2193,7 +2278,7 @@ function modeleDeduit(s, ctx, { sens, partenaire }) {
   const prestation = s.offre && s.offre.genre === "prestation" ? l : null;
   if (!l && s.activite) return "activite";
   const r = { libelle: libelleService(s, ctx, sens), trajet_id: trajet ? trajet.id : null, prestation_id: prestation ? prestation.id : null, details: sens === RETOUR_DEPART ? { type_trajet: RETOUR_DEPART } : {} };
-  return typeVoucherDeduit(r, prestation, partenaire, trajet) || SANS_VOUCHER;
+  return typeVoucherDeduit(r, prestation, partenaire, trajet, ctx.genres || []) || SANS_VOUCHER;
 }
 function valeursService(s = {}, ctx = {}, choix = {}) {
   const d = decisionsDe(s, choix);
@@ -2299,7 +2384,7 @@ function bureau(entiteId, { catalogue = {}, reglagesDe = () => null }) {
     chauffeur: taxi ? partenaireDeTaxi(partenaires, chauffeurRegle(reglages)) : null
   };
 }
-var decisionsDans = (b) => ({ prestations: b.prestations, trajets: b.trajets, partenaires: b.partenaires, courses: b.courses, sur_mesure: !b.avecVoucher, chauffeur: b.chauffeur });
+var decisionsDans = (b) => ({ prestations: b.prestations, trajets: b.trajets, partenaires: b.partenaires, courses: b.courses, sur_mesure: !b.avecVoucher, chauffeur: b.chauffeur, genres: genresService(b.reglages) });
 function sensDe(r, type, decide = "") {
   if (estRetourDepartDetails(r.details || {})) return RETOUR_DEPART;
   if (type === "bateau" || type === "activite") return "activite";
@@ -2310,7 +2395,7 @@ function resultat(b, r, { index, texte = "", montant = void 0, originePrix = "",
   const prestation = r.prestation_id ? b.prestations.find((p) => p.id === r.prestation_id) || null : null;
   const trajet = r.trajet_id ? b.trajets.find((t) => t.id === r.trajet_id) || null : null;
   const partenaire = b.partenaireDe(r.partenaire_id);
-  const lu = typeVoucher(r, prestation, partenaire, trajet);
+  const lu = typeVoucher(r, prestation, partenaire, trajet, genresService(b.reglages));
   const type = lu === SANS_VOUCHER ? null : lu;
   const details = r.details || {};
   return {
@@ -2388,7 +2473,7 @@ function dossierDansUneEntreprise(b, donnees, indexDe) {
     }
     const ctxDecisions = decisionsDans(b);
     const decidees = () => appliquerAuxLignes(prises, valeursDeFiche(sv, offre, ctxDecisions), ctxDecisions);
-    const service = servicesCreation(decidees(), { prestations: b.prestations, partenaires: b.partenaires, trajets: b.trajets })[0] || null;
+    const service = servicesCreation(decidees(), { prestations: b.prestations, partenaires: b.partenaires, trajets: b.trajets, genres: genresService(b.reglages) })[0] || null;
     sv.siegesVisibles = !!service && avecVoucher && champsCreation(service, { taxi }).includes("sieges");
     if (service && taxi) boutsDuTrajet(sv.saisie, service, { lieu: !(d.type === "transfer" && d.pickup) });
     const posees = decidees();

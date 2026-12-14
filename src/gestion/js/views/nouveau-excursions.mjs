@@ -1,5 +1,6 @@
 // Nouveau dossier en mode excursions (Secret Travel & Tour) : le client, ses services pris dans la base partenaires,
 // et la facture créée dans la foulée avec une réservation par service. Pas de devis, pas d'acompte.
+import { genresService } from "../genres-service-calc.mjs";
 import { etat, exemple, naviguer, reglages, peut, nomPartenaire, nomClient, clientsProposes, synchroniser, inserer } from "../etat.mjs";
 import { h, champ, vider, toast } from "../ui.mjs";
 import { formatMontant, formatDate } from "../calc.mjs";
@@ -95,7 +96,7 @@ export function nouveauDossierExcursions() {
   // lignes. Une demande collée en a déjà lu une partie : prérempli, et modifiable.
   const saisies = new Map();
   if (demande) for (const e of demande.parService || (demande.reservation ? [{ ...demande.reservation, ligneIds: lignes.map((l) => l.id) }] : [])) if (e.ligneIds && e.ligneIds.length) saisies.set(e.ligneIds[0], saisieDepuisDemande(e));
-  const services = () => servicesCreation(lignes, { prestations: etat.db.prestations, partenaires: etat.db.partenaires, trajets: etat.db.trajets });
+  const services = () => servicesCreation(lignes, { prestations: etat.db.prestations, partenaires: etat.db.partenaires, trajets: etat.db.trajets, genres: genresService(reglages()) });
   // Courses Taxi hors catalogue : leur libellé suit le pickup et le drop-off, tant qu'il n'a pas été réécrit à la main (`description_fixe`).
   // Le service ajouté en dernier reste déplié sur téléphone.
   const coursesLibres = new Set();

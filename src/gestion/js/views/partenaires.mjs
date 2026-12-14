@@ -8,7 +8,7 @@ import { entreeMontant, montrerCompris, montantDuChamp, refuserMontant } from ".
 import { lireMontant } from "../montant-calc.mjs";
 import { formatDate } from "../calc.mjs";
 import { jourLocal } from "../contexte-org.mjs";
-import { TYPES_COMMISSION, SUR_PLACE, CHEZ_NOUS, modeParDefaut } from "../operations-calc.mjs";
+import { TYPES_COMMISSION, SUR_PLACE, CHEZ_NOUS, modeParDefaut, MODELES_VOUCHER, SANS_VOUCHER, TITRES_VOUCHER, typeVoucherDeduit } from "../operations-calc.mjs";
 import { FAMILLES, surPlacePossible, nomFamille, libelleUnite, marge, UNITES, chiffres, commissionsPartenaire, paiementPartenaire, utilisations, uniteInitiale, familleInitiale, deplacer, proposable } from "../partenaires-calc.mjs";
 import { prestationEnfantSeparee } from "../demande-base.mjs";
 import { heureDeGrille } from "../pickup-calc.mjs";
@@ -937,6 +937,9 @@ export function formulairePrestation(x, apres, options = {}) {
   };
   remplirGenres(d.genre || "");
   let genreAvant = selGenre.value;
+  // Le modèle de voucher de ce tarif (14.12.2026) : choisi ici, il n'est plus deviné d'après les mots du libellé ou du partenaire.
+  const avecModele = modeExcursions() && !taxi;
+  const selModele = h("select", { id: "x-modele" });
   const groupe = h("input", { id: "x-groupe", value: x.groupe || "", list: "x-groupes", placeholder: tr("Excursions en groupe, Minivan privé…") });
   const groupes = h("datalist", { id: "x-groupes" }, [...new Set(etat.db.prestations.map((p) => p.groupe).filter(Boolean))].map((g) => h("option", { value: g })));
   const libelle = h("input", { id: "x-lib", value: x.libelle || "", required: true });
@@ -1016,6 +1019,16 @@ export function formulairePrestation(x, apres, options = {}) {
             ? tr("Vide : les enfants paient le prix adulte.")
             : tr("Les enfants ont leur ligne à ce prix sur la facture.");
   };
+  // « Automatique » dit ce que ce serait : le modèle du genre, sinon celui que les mots du tarif donnent.
+  const majModele = () => {
+    if (!avecModele) return;
+    const garde = selModele.childNodes.length ? selModele.value : d.modele_voucher || "";
+    const essai = { famille: famille.value, unite: unite.value, groupe: groupe.value.trim(), libelle: libelle.value.trim(), details: selGenre.value ? { genre: selGenre.value } : {} };
+    const auto = essai.libelle || essai.groupe ? typeVoucherDeduit({ libelle: essai.libelle, details: {} }, essai, partenaireDe(partenaire.value && partenaire.value !== AUCUN ? partenaire.value : null), null, genresService(reglages())) : null;
+    selModele.replaceChildren(h("option", { value: "" }, auto ? tr("Automatique : {modele}", { modele: TITRES_VOUCHER[auto] }) : tr("Automatique")), ...MODELES_VOUCHER.map((m) => h("option", { value: m }, TITRES_VOUCHER[m])), h("option", { value: SANS_VOUCHER }, tr("Pas de voucher")));
+    selModele.value = garde;
+  };
+  for (const c of [famille, groupe, libelle, unite, partenaire, selGenre]) c.addEventListener("change", majModele);
   famille.addEventListener("change", majSurPlace);
   const suivreGenre = () => {
     const g = genresService(reglages()).find((y) => y.cle === selGenre.value);
@@ -1035,6 +1048,7 @@ export function formulairePrestation(x, apres, options = {}) {
   unite.addEventListener("change", majSurPlace);
   prixEnfant.addEventListener("input", majSurPlace);
   majSurPlace();
+  majModele();
   const erreur = h("p", { class: "erreur-form", role: "alert" });
   const valeursSaisies = () => {
     // Prix enfant grisé (tarif ni par personne ni par adulte) : il ne s'enregistre pas, plutôt que de rester caché en base.
@@ -1045,6 +1059,11 @@ export function formulairePrestation(x, apres, options = {}) {
     for (const k of ["duree", "qui", "bateau", "parc", "moteur", "montant_thai"]) if (details[k] === "" && !(k in d)) delete details[k];
     if (selGenre.value && selGenre.value !== NOUVEAU_GENRE) details.genre = selGenre.value;
     else delete details.genre;
+    // Le modèle de voucher : sans la liste (taxi, agence), ce qui est enregistré reste.
+    if (avecModele) {
+      if (selModele.value) details.modele_voucher = selModele.value;
+      else delete details.modele_voucher;
+    }
     // Libellé français (V3) : seulement quand il est rempli.
     if (libelleFr.value.trim()) details.libelle_fr = libelleFr.value.trim();
     else delete details.libelle_fr;
@@ -1097,6 +1116,7 @@ export function formulairePrestation(x, apres, options = {}) {
     champ(tr("Libellé"), libelle),
     champ(tr("Libellé en anglais"), libelleEn),
     champ(tr("Libellé en français (vouchers français)"), libelleFr),
+    avecModele ? champ(tr("Modèle de voucher"), selModele, tr("Pour les prochains vouchers de ce tarif. Un voucher déjà envoyé garde le sien.")) : null,
     h("div", { class: "grille-form compacte" }, champ(tr("Prix de vente"), prixVente, prixFige ? tr("Prix, prix enfant et unité : réservés à qui a le droit « Modifier les prix de vente ».") : tr("Vide : « prix à saisir » à chaque client. 0 : offert, la ligne s'imprime « Offert » sur la facture.")), champ(tr("Unité"), unite), champ(tr("Prix enfant"), prixEnfant), nets ? champ(tr("Prix net"), net, tr("Ce que le partenaire facture.")) : null, nets ? champ(tr("Net enfant"), netEnfant, tr("Pris pour la ligne enfant.")) : null),
     aideEnfant,
     h("div", { class: "grille-form" }, champ(tr("Horaires"), horaires), champ(tr("Durée"), duree, tr("Imprimée sur le voucher.")), champ(tr("Capacité"), capacite), champ(tr("Pour qui"), qui)),

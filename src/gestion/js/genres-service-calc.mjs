@@ -8,6 +8,8 @@ const CLE = /^g_[a-z0-9]{4,12}$/;
 export const FAMILLES_DE_BASE = ["excursion", "activite", "location", "transfert", "frais", "autre"];
 export const LONGUEUR_NOM_GENRE = 60;
 export const PLAFOND_GENRES = 60;
+// Le modèle de voucher qu'un genre peut imposer (les mêmes que operations-calc.mjs, MODELES_VOUCHER et SANS_VOUCHER : un test les compare).
+export const MODELES_GENRE = ["billet", "bateau", "transfert", "activite", "location", "aucun"];
 
 const normaliser = (t) => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 const cles = (l) => [...new Set((Array.isArray(l) ? l : []).filter((c) => typeof c === "string" && c))];
@@ -20,7 +22,7 @@ export function genresService(reglages) {
     .filter((g) => g && CLE.test(g.cle) && String(g.nom || "").trim() && !vus.has(g.cle) && vus.add(g.cle))
     .map((g) => {
       const champs = cles(g.champs);
-      return { cle: g.cle, nom: String(g.nom).trim(), base: FAMILLES_DE_BASE.includes(g.base) ? g.base : "autre", unite: String(g.unite ?? "pp"), champs, requis: cles(g.requis).filter((c) => champs.includes(c)), ...(g.supprime ? { supprime: true } : {}) };
+      return { cle: g.cle, nom: String(g.nom).trim(), base: FAMILLES_DE_BASE.includes(g.base) ? g.base : "autre", unite: String(g.unite ?? "pp"), champs, requis: cles(g.requis).filter((c) => champs.includes(c)), ...(MODELES_GENRE.includes(g.modele) ? { modele: g.modele } : {}), ...(g.supprime ? { supprime: true } : {}) };
     });
 }
 

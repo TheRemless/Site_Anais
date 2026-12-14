@@ -47,7 +47,7 @@ function modeleDeduit(s, ctx, { sens, partenaire }) {
   const prestation = s.offre && s.offre.genre === "prestation" ? l : null;
   if (!l && s.activite) return "activite";
   const r = { libelle: libelleService(s, ctx, sens), trajet_id: trajet ? trajet.id : null, prestation_id: prestation ? prestation.id : null, details: sens === RETOUR_DEPART ? { type_trajet: RETOUR_DEPART } : {} };
-  return typeVoucherDeduit(r, prestation, partenaire, trajet) || SANS_VOUCHER;
+  return typeVoucherDeduit(r, prestation, partenaire, trajet, ctx.genres || []) || SANS_VOUCHER;
 }
 
 // Les valeurs effectives d'un service : { partenaire_id (null : sans partenaire), reglement, modele_voucher, sens ("" quand il n'y en a

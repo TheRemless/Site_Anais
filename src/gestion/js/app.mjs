@@ -90,6 +90,8 @@ const ROUTES = [
   // Import de tableurs et champs de l'agence (29.11.2026, constats AU-02 et AU-07).
   [/^#\/import\b(?:\?.*)?$/, "import", vers(() => import("./views/import.mjs"), "vueImport")],
   [/^#\/champs$/, "champs", vers(() => import("./views/champs.mjs"), "vueChamps")],
+  // L'atelier des vouchers (14.12.2026) : lignes, ordre et textes de chaque modèle.
+  [/^#\/atelier(?:\?.*)?$/, "reglages", vers(() => import("./views/atelier-vouchers.mjs"), "vueAtelier")],
 ];
 
 // Le code d'un écran pas encore ouvert demande un aller-retour ou plus : au-delà de 150 ms, l'écran passe par un squelette d'au moins 400 ms. Deux

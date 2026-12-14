@@ -123,7 +123,6 @@ export const EN_LISTES = {
   "Un paiement compte {n} services au plus : les plus anciens sont cochés. Payez-les, puis rouvrez cette fenêtre pour les suivants.": "A payment holds {n} services at most: the oldest are ticked. Pay them, then reopen this window for the next ones.",
   "Renseigner le lieu": "Fill in the place",
   "Le lieu de pickup manque : rien n'est parti.": "The pickup place is missing: nothing was sent.",
-  "Relance du solde : {reste} {echeance} {moyens} {signature}. Report ou annulation : {le_date} {raison} {remboursement}.": "Balance reminder: {reste} {echeance} {moyens} {signature}. Postponement or cancellation: {le_date} {raison} {remboursement}.",
   "Ce service vient d'être annulé ou passé sur place : il ne se paie plus. Vérifiez avant de payer.": "This service has just been cancelled or moved to on-site payment: it can no longer be paid. Check before paying.",
   "Impossible d'ouvrir la fenêtre. Vérifiez la connexion, puis réessayez.": "Could not open the window. Check the connection, then try again.",
   // Raison d'une demande du site classée d'office (demandes-site-suite.mjs) ; l'entrée de i18n-en.mjs a été retirée avec l'ancien accueil (PR 484).

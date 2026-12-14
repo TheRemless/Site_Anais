@@ -495,11 +495,7 @@ test("D21 et D6 : la relance n'est proposée par le bouton WhatsApp que si le so
   }
 });
 
-test("D6 : l'aide du formulaire des messages liste toutes les variables des nouveaux modèles", async () => {
-  const { readFileSync } = await import("node:fs");
-  const source = readFileSync(new URL("../src/gestion/js/views/messages.mjs", import.meta.url), "utf8");
-  const aides = [...source.matchAll(/tr\("((?:Variables|Relance du solde) : [^"]+)"\)/g)].map((m) => m[1]).join(" ");
-  const utilisees = new Set([...[C.MESSAGE_RELANCE_SOLDE, ...C.MESSAGES_METEO_EN].flatMap((m) => m.corps.match(/\{\w+\}/g))]);
-  const connues = new Set(["{prenom}", "{prestation}", "{reference}", "{entreprise}"]);
-  for (const v of utilisees) assert.ok(aides.includes(v) || connues.has(v), `${v} manque dans l'aide du formulaire`);
+test("D6 : l'éditeur des messages propose en boutons toutes les variables des nouveaux modèles", async () => {
+  const { variablesDeLUsage } = await import("../src/gestion/js/variables-agence-calc.mjs");
+  for (const m of [C.MESSAGE_RELANCE_SOLDE, ...C.MESSAGES_METEO_EN]) for (const v of m.corps.match(/\{\w+\}/g)) assert.ok(variablesDeLUsage(m.cle).includes(v.slice(1, -1)), `${v} manque pour l'usage ${m.cle}`);
 });

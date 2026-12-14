@@ -17,6 +17,7 @@ const GROUPES = {
   libelles_en: N_("Textes des documents en anglais"),
   textes: N_("Conditions de paiement proposées"),
   messages: N_("Messages types"),
+  usages_messages: N_("Usages des messages"),
   modules: N_("Écrans"),
   fonctionnement: N_("Façon de travailler"),
   assistant_ia: N_("Assistant IA"),

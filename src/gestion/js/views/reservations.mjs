@@ -1,4 +1,5 @@
 // Réservations auprès des partenaires : liste, formulaire, section d'un dossier, messages.
+import { coordonnees } from "../variables-agence-calc.mjs";
 import { messageRefus } from "../refus-paiement.mjs";
 import { etat, dossiersAnnules, peut, inserer, modifier, modifierProtege, supprimer, naviguer, nomClient, nomPartenaire, partenaireDe, privePartenaire, netReservation, enregistrerLie, avecNetsGroupes, chargerDossier, chargerDocumentsDe, reglages, entiteActive, modeExcursions, modeTaxi } from "../etat.mjs";
 import { reservationsVides } from "../libelles-modele.mjs";
@@ -49,7 +50,7 @@ import { blocOptionsReservation } from "./options-reservation.mjs";
 export const pastilleReservation = (code) => h("span", { class: `statut r-${code}` }, h("span", { class: "point", "aria-hidden": "true" }), (STATUTS_RESERVATION[code] ? tr(STATUTS_RESERVATION[code]) : code));
 const dossierDe = (r) => etat.db.dossiers.find((d) => d.id === r.dossier_id) || null;
 const clientDe = (r) => { const d = dossierDe(r); return d ? etat.db.clients.find((c) => c.id === d.client_id) || null : null; };
-const entreprise = () => ({ nom: reglages().emetteur.nom || entiteActive().nom, telephone: reglages().emetteur.telephone || "", lien_avis: (reglages().emetteur.lien_avis || "").trim(), devise: reglages().devise || "" });
+const entreprise = () => ({ ...coordonnees(reglages()), nom: reglages().emetteur.nom || entiteActive().nom, telephone: reglages().emetteur.telephone || "", lien_avis: (reglages().emetteur.lien_avis || "").trim(), devise: reglages().devise || "" });
 
 // `surEnvoi` : appelée quand le message part (WhatsApp ouvert) ou est copié, par exemple pour noter que l'avis a été demandé.
 export function messageClient(r, cle = "confirmation", { surEnvoi = null } = {}) {
@@ -506,7 +507,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   const sansDepart = () => {
     const tj = etat.db.trajets.find((t) => t.id === r.trajet_id) || null;
     const pr = r.prestation_id ? etat.db.prestations.find((p) => p.id === r.prestation_id) || null : null;
-    return typeVoucher(r, pr, partenaireDe(r.partenaire_id), tj) === "transfert" && ((r.details || {}).type_transfert || typeTransfert(pr, r, tj)) === "partage";
+    return typeVoucher(r, pr, partenaireDe(r.partenaire_id), tj, genresService(reglages())) === "transfert" && ((r.details || {}).type_transfert || typeTransfert(pr, r, tj)) === "partage";
   };
   const departTrajetR = (r.trajet_id && !sansDepart() && (etat.db.trajets.find((t) => t.id === r.trajet_id) || {}).depart) || "";
   const alerteHeure = h("p", { class: "aide alerte-heure", role: "status" });
@@ -728,10 +729,11 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   // Le bloc Voucher ne montre que les champs du modèle de cette prestation.
   const prestation = r.prestation_id ? etat.db.prestations.find((p) => p.id === r.prestation_id) || null : null;
   const trajetR = r.trajet_id ? etat.db.trajets.find((t) => t.id === r.trajet_id) || null : null;
-  const type = typeVoucher(r, prestation, partenaireDe(r.partenaire_id), trajetR);
+  const genresModele = genresService(reglages());
+  const type = typeVoucher(r, prestation, partenaireDe(r.partenaire_id), trajetR, genresModele);
   // Modèle de voucher (audit n° 22 et 23) : choisi ici, sinon celui figé au premier envoi, sinon la déduction d'après la prestation et le libellé.
   const figees = valeursFigees(r);
-  const modeleAuto = (figees && figees.modele) || typeVoucherDeduit(r, prestation, partenaireDe(r.partenaire_id), trajetR);
+  const modeleAuto = (figees && figees.modele) || typeVoucherDeduit(r, prestation, partenaireDe(r.partenaire_id), trajetR, genresModele);
   const modele = h("select", { id: "r-modele" }, h("option", { value: "" }, modeleAuto ? tr("Automatique : {modele}", { modele: TITRES_VOUCHER[modeleAuto] }) : tr("Automatique : pas de voucher")), MODELES_VOUCHER.map((m) => h("option", { value: m }, TITRES_VOUCHER[m])), h("option", { value: SANS_VOUCHER }, tr("Pas de voucher")));
   modele.value = modeleChoisi(r);
   const details = () => {
@@ -775,7 +777,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     const memeService = (partenaire.value || null) === (r.partenaire_id || null) && pid === (r.prestation_id || null) && tid === (r.trajet_id || null);
     const p2 = pid ? etat.db.prestations.find((x) => x.id === pid) || null : null;
     const t2 = tid ? etat.db.trajets.find((x) => x.id === tid) || null : null;
-    const nouveau = typeVoucherDeduit({ ...r, prestation_id: pid, trajet_id: tid, libelle: libelle.value }, p2, partenaireDe(partenaire.value || null), t2) || null;
+    const nouveau = typeVoucherDeduit({ ...r, prestation_id: pid, trajet_id: tid, libelle: libelle.value }, p2, partenaireDe(partenaire.value || null), t2, genresModele) || null;
     // Le modèle d'avant devient un choix explicite : il ne suivra plus la déduction d'après le nouveau partenaire.
     if (!memeService && modele.value === "") {
       modele.value = modeleAvant || SANS_VOUCHER;

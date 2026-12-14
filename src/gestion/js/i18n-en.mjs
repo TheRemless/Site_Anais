@@ -3500,7 +3500,6 @@ export const EN = {
   "Commissions de plusieurs courses (au chauffeur)": "Commissions for several transfers (to the driver)",
   "« {cle} » (ancien usage)": "“{cle}” (former use)",
   "Aucun : seulement choisi à la main": "None: only chosen by hand",
-  "Quand l'outil propose ce message. Le même usage dans plusieurs langues : le bon est proposé selon la langue.": "When the tool suggests this message. The same use in several languages: the right one is suggested by language.",
   "Proposer ce message": "Suggest this message",
   "Décoché, ni ce message ni le modèle de départ du même usage ne sont proposés : l'usage est désactivé dans cette langue.": "Unticked, neither this message nor the starting template of the same use is suggested: the use is turned off in this language.",
   "Supprimer « {titre} » ? Le modèle de départ de cet usage sera de nouveau proposé à sa place. Pour ne plus rien proposer, décochez plutôt « Proposer ce message ».": "Delete “{titre}”? The starting template of this use will be suggested again in its place. To suggest nothing, untick “Suggest this message” instead.",
@@ -3593,7 +3592,6 @@ export const EN = {
   "Au chauffeur": "To the driver",
   "Renvoi de la facture corrigée (message)": "Resending the corrected invoice (message)",
   "Renvoi de la facture corrigée (objet de l'e-mail)": "Resending the corrected invoice (email subject)",
-  "Variables : {client} {prenom} {date} {hotel} {heure} {a_heure} {personnes} {prestation} {partenaire} {reference} {entreprise} {telephone} {lien_avis}. Message avec le voucher : {pickup} {jour} {paiement} {ENTREPRISE}, seul {pickup} donne l'heure « around » d'un ramassage partagé. Envoi d'une facture : {bonjour} {numero} {total}": "Variables: {client} {prenom} {date} {hotel} {heure} {a_heure} {personnes} {prestation} {partenaire} {reference} {entreprise} {telephone} {lien_avis}. Message with the voucher: {pickup} {jour} {paiement} {ENTREPRISE}; only {pickup} gives the \"around\" time of a shared pickup. Sending an invoice: {bonjour} {numero} {total}",
   "Prix du catalogue : votre rôle ne permet pas de le changer.": "Catalogue price: your role cannot change it.",
   "Le prix enfant du catalogue sert dès l'ajout d'un service.": "The catalogue child price applies as soon as a service is added.",
   "Vide : « prix à saisir » à chaque client. 0 : offert, la ligne s'imprime « Offert » sur la facture.": "Empty: “price to enter” for each client. 0: complimentary, the line prints “Complimentary” on the invoice.",
@@ -4787,3 +4785,7 @@ for (const [k, v] of Object.entries(EN_PROCEDURES)) if (!(k in EN)) EN[k] = v;
 // Briques réglables par l’agence (types de partenaires, genres de service, choix avec recherche) : traductions à part, sans remplacer une clé déjà là.
 import { EN_BRIQUES } from "./i18n-en-briques.mjs";
 for (const [k, v] of Object.entries(EN_BRIQUES)) if (!(k in EN)) EN[k] = v;
+
+// Atelier des vouchers et messages types de l’agence : traductions à part, sans remplacer une clé déjà là.
+import { EN_ATELIER } from "./i18n-en-atelier.mjs";
+for (const [k, v] of Object.entries(EN_ATELIER)) if (!(k in EN)) EN[k] = v;

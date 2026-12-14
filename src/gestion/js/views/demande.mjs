@@ -3,6 +3,8 @@
 // carte « Nouveau dossier » de l'agent. Elle montre le client, les services avec leur prix de la base, les zones de pickup, les champs du
 // voucher. Elle crée client, dossier, facture et réservations. Tout se corrige sur place ; le prix suit. Une carte validée d'un geste passe
 // par la même fiche sans l'afficher (`auto`) : la fiche ne s'ouvre que s'il manque quelque chose, avec le motif.
+import { coordonnees } from "../variables-agence-calc.mjs";
+import { genresService } from "../genres-service-calc.mjs";
 import { etat, exemple, entiteActive, reglages, modeExcursions, modeTaxi, nomPartenaire, partenaireDe, netPrestation, netTrajet, peut, naviguer, nomClient, clientParId, clientsProposes, chargerHotelsLieux, zoneDeHotel, partageClientsPermis } from "../etat.mjs";
 import { h, modal, toast, champ } from "../ui.mjs";
 import { aujourdhui, formatMontant } from "../calc.mjs";
@@ -239,7 +241,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
   const lignesDuService = (sv, offre) => appliquerAuxLignes(lignesBrutesDuService(sv, offre), valeursDeLaFiche(sv, offre), contexteDecisions());
 
   // ---- Les décisions d'un service venu d'une carte de l'Assistant (lot D) --------------------------------------------------------
-  const contexteDecisions = () => ({ prestations: etat.db.prestations, trajets: etat.db.trajets, partenaires: etat.db.partenaires, courses: modeTaxi(), sur_mesure: !modeExcursions(), chauffeur: modeTaxi() ? partenaireDeTaxi(etat.db.partenaires, chauffeurRegle(reglages())) : null });
+  const contexteDecisions = () => ({ prestations: etat.db.prestations, trajets: etat.db.trajets, partenaires: etat.db.partenaires, courses: modeTaxi(), sur_mesure: !modeExcursions(), chauffeur: modeTaxi() ? partenaireDeTaxi(etat.db.partenaires, chauffeurRegle(reglages())) : null, genres: genresService(reglages()) });
   const valeursDeLaFiche = (sv, offre) => valeursDeFiche(sv, offre, contexteDecisions());
   function choisirDecision(sv, cle, valeur) {
     sv.decisions = { ...sv.decisions, [cle]: valeur };
@@ -398,7 +400,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
     // Le prix de la conversation l'emporte ; celui du catalogue s'affiche à côté quand il diffère (Jérémy, 22.11.2026).
     if (offre && offre.prixCarte !== undefined && offre.totalCatalogue !== null && offre.totalCatalogue !== undefined && offre.totalCatalogue !== offre.total) n.prix.append(h("small", { class: "dsv-catalogue" }, ` ${tr("catalogue : {prix}", { prix: formatMontant(offre.totalCatalogue, devise) })}`));
     majDecisions(sv, offre);
-    const service = servicesCreation(lignesDuService(sv, offre), { prestations: etat.db.prestations, partenaires: etat.db.partenaires, trajets: etat.db.trajets })[0] || null;
+    const service = servicesCreation(lignesDuService(sv, offre), { prestations: etat.db.prestations, partenaires: etat.db.partenaires, trajets: etat.db.trajets, genres: genresService(reglages()) })[0] || null;
     // Les sièges se choisissent là où la fiche les montre (transfert de Secret, Taxi ; jamais ZTP).
     sv.siegesVisibles = !!service && modeExcursions() && champsCreation(service, { taxi: modeTaxi() }).includes("sieges");
     n.li.classList.toggle("decoche", !sv.coche);
@@ -679,7 +681,7 @@ export function ouvrirDemande(depuisSite = null, depuisItineraire = null, option
   // Un seul message de réponse, avec chaque service, SA date, son prix et le total, dans la langue du client. Aperçu et corrections avant l'envoi.
   function repondre() {
     const emetteur = regl.emetteur || {};
-    const entreprise = { nom: emetteur.nom || entiteActive().nom, telephone: emetteur.telephone || "" };
+    const entreprise = { ...coordonnees(regl), nom: emetteur.nom || entiteActive().nom, telephone: emetteur.telephone || "" };
     ouvrirMessage({
       titre: tr("Réponse à {nom}", { nom: d.nom || tr("la personne") }),
       pour: "client",

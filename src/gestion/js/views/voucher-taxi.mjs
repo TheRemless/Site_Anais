@@ -9,6 +9,8 @@ import { textesVoucher } from "../textes-voucher.mjs";
 import { avecMarque } from "../noms-calc.mjs";
 import { siegesLus } from "../sieges-calc.mjs";
 import { couleursBooking } from "../documents-reglages-calc.mjs";
+import { composerRubriques, composerPied } from "./voucher-atelier.mjs";
+import { estMasque } from "../atelier-calc.mjs";
 
 // MR-05 (audit du 29.11.2026) : une entreprise qui a choisi les couleurs de son apparence (`voucher.booking_couleurs`, lot L7) les reçoit ici
 // en variables de la feuille de style ; sans photo ni logo, la bande du haut se réduit au lieu de laisser un grand vide ; sans contact, le bloc
@@ -58,16 +60,31 @@ export function ajusterHorsEcran(noeud) {
   return noeud;
 }
 
+// L'heure « around » réglée dans l'atelier (« toujours ») : seulement devant une heure lisible.
+export const heureApprox = (rubriques, disposition, t) => (disposition.environ !== "toujours" ? rubriques : rubriques.map((c) => (c.id === "heure" && c.valeur ? { ...c, valeur: `${t("environ")} ${c.valeur}` } : c)));
+
+// Le premier paragraphe du bas : le paiement au chauffeur, l'attente, le changement de programme, chacun masquable dans l'atelier.
+function premierParagraphe(disposition, paiement, t) {
+  const parties = [
+    ["paiement", paiement && paiement.statut === "paye" ? [t("b_paiement_paye")] : [t("b_paiement"), " ", h("em", null, t("b_paiement_wise"))]],
+    ["attente", [t("b_attente")]],
+    ["changement", [t("b_changement")]],
+  ].filter(([id]) => !estMasque(disposition, id));
+  return parties.length ? h("p", null, ...parties.flatMap(([, n], i) => (i ? [h("br"), ...n] : n))) : null;
+}
+
 // `regl` : réglages de l'entreprise ; le reste vient de renderVoucher (pickup et dépose déjà déduits de la réservation).
 // `retour` : { programme, duree } pour un retour au point de départ (16.11.2026), sinon null.
-export function renderBookingConfirmation({ regl, client = {}, r, pickup = "", dropoff = "", bagages = "", devise = "", whatsapp = "", email = "", adresse = "", retour = null, nomSociete = "", paiement = null, options = "", langue = "en", figes = null }) {
+export function renderBookingConfirmation({ regl, client = {}, r, pickup = "", dropoff = "", bagages = "", devise = "", whatsapp = "", email = "", adresse = "", retour = null, nomSociete = "", paiement = null, options = "", langue = "en", figes = null, disposition = {}, vars = {} }) {
   const v = regl.voucher || {};
   // {ENTREPRISE} : le nom de l'entreprise du voucher en capitales (pied de page, migration 44).
   const textes = textesVoucher(regl, langue, figes);
   const t = (cle) => avecMarque(textes(cle), nomSociete);
   const nom = [client.prenom, client.nom].filter(Boolean).join(" ");
   const dt = r.details || {};
-  const champs = champsBooking({ supplements: lignesChampsVoucher(dt.champs_voucher), nom, date: r.date_service, pickup, heure: r.heure_pickup, dropoff, personnes: r.personnes || {}, bagages, sieges: siegesLus(dt), vol: dt.vol, montant: r.montant_vente, devise, retour, remarques: dt.remarques, paiement, options, t, langue });
+  const rubriques = champsBooking({ supplements: lignesChampsVoucher(dt.champs_voucher), nom, date: r.date_service, pickup, heure: r.heure_pickup, dropoff, personnes: r.personnes || {}, bagages, sieges: siegesLus(dt), vol: dt.vol, montant: r.montant_vente, devise, retour, remarques: dt.remarques, paiement, options, t, langue });
+  const champs = composerRubriques(disposition, heureApprox(rubriques, disposition, t), { vars, langue, retour: !!retour });
+  const montre = (id, ...n) => (estMasque(disposition, id) ? [] : n);
   const valeur = (c) =>
     c.date ? [c.date.avant, ...(c.date.suffixe ? [h("sup", null, c.date.suffixe)] : []), c.date.apres] : c.valeur;
   const logo = (regl.apparence && regl.apparence.logo) || "";
@@ -85,7 +102,7 @@ export function renderBookingConfirmation({ regl, client = {}, r, pickup = "", d
       logo ? h("div", { class: "vt-sceau" }, h("img", { src: logo, alt: nomSociete || "" })) : null
     ),
     h("h1", { class: "vt-titre" }, t("b_titre_1"), h("br"), t("b_titre_2")),
-    h("p", { class: "vt-intro" }, t("b_intro")),
+    montre("intro", h("p", { class: "vt-intro" }, t("b_intro"))),
     h(
       "div",
       { class: "vt-cadre" },
@@ -98,12 +115,14 @@ export function renderBookingConfirmation({ regl, client = {}, r, pickup = "", d
         "div",
         { class: "vt-pied" },
         // Tout payé par avance (26.11.2026) : ni paiement au chauffeur ni autre moyen de paiement proposé.
-        h("p", null, ...(paiement && paiement.statut === "paye" ? [t("b_paiement_paye")] : [t("b_paiement"), " ", h("em", null, t("b_paiement_wise"))]), h("br"), t("b_attente"), h("br"), t("b_changement")),
-        h("p", null, t("b_merci")),
-        h("p", null, t("b_salutation")),
-        h("p", null, t("b_signature"), h("br"), lieu)
+        composerPied(disposition, [
+          ["consignes", premierParagraphe(disposition, paiement, t)],
+          ["merci", h("p", null, t("b_merci"))],
+          ["salutation", h("p", null, t("b_salutation"))],
+          ["signature", h("p", null, t("b_signature"), h("br"), lieu)],
+        ], { vars, langue })
       ),
-      whatsapp || email ? h("div", { class: "vt-contact" }, h("p", { class: "vt-contact-titre" }, t("b_contact")), whatsapp ? h("p", null, whatsapp) : null, email ? h("p", null, email) : null) : null
+      (whatsapp || email) && !estMasque(disposition, "contact") ? h("div", { class: "vt-contact" }, h("p", { class: "vt-contact-titre" }, t("b_contact")), whatsapp ? h("p", null, whatsapp) : null, email ? h("p", null, email) : null) : null
     )
   );
 }

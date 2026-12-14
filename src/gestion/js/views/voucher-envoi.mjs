@@ -12,7 +12,7 @@ import { h, modal, toast } from "../ui.mjs";
 import { aujourdhui, formatDate } from "../calc.mjs";
 import { envoiANoter } from "../envoi-voucher-calc.mjs";
 import { noterEnvoi } from "./envois-vouchers.mjs";
-import { renderVoucher, imprimerVoucher, vouchersDuDossier, sourcesVoucher, langueDeLaReservation, textesPerimes } from "./voucher.mjs";
+import { renderVoucher, imprimerVoucher, vouchersDuDossier, sourcesVoucher, langueDeLaReservation, textesPerimes, dispositionGelee, dispositionDuVoucher } from "./voucher.mjs";
 import { ajusterBooking } from "./voucher-taxi.mjs";
 import { numeroVoucher, messageVoucher, gabaritConfirmationVoucher, gabaritsPropose, variablesMessage, lienWhatsApp, controlesVoucher, paiementDuService, ramassagePartage } from "../operations-calc.mjs";
 import { variablesVoucher, sansLignesVides } from "../message-voucher-calc.mjs";
@@ -24,6 +24,7 @@ import { tr, N_, langueActive } from "../i18n.mjs";
 import { conversationPourVoucher, boutonVoucherWhatsApp } from "./voucher-whatsapp.mjs";
 import { envoiDirectOuvert } from "../whatsapp-voucher-calc.mjs";
 import { pickupEnviron, deviseDe } from "../documents-reglages-calc.mjs";
+import { coordonnees } from "../variables-agence-calc.mjs";
 import { contexteOrg } from "../contexte-org.mjs";
 
 // Ce qui manque à un voucher (controlesVoucher), dit aussi sur les cartes « Voucher » de l'Assistant (agent-cartes-voucher.mjs).
@@ -117,9 +118,19 @@ export function messageClientVoucher(x, { textesAJour = false } = {}) {
     pour: "client",
     prenom: client.prenom || "",
     gabarit: gabaritVoucherLangue((reglages().messages || []).filter((m) => m && m.corps), messagesDefautPour(reglages()), langue, t, estBookingConfirmation(r, x.type, reglages())),
-    vars: { ...variablesMessage({ reservation: r, client, dossier, partenaire: partenaire || {}, entreprise: { nom: nomEntreprise, telephone: (reglages().emetteur || {}).telephone || "", lien_avis: ((reglages().emetteur || {}).lien_avis || "").trim(), devise }, langue }), ...variablesVoucher({ reservation: r, type: x.type, trajet, partage, mot: t("environ"), phrase: t("phrase_ramassage"), paiement, solde: pay.surPlace || pay.verse !== null ? pay.reste : res.reste > 0 ? res.reste : null, devise, entreprise: nomEntreprise, chauffeur: t("m_paiement"), langue, t }) },
+    vars: { ...variablesMessage({ reservation: r, client, dossier, partenaire: partenaire || {}, entreprise: { ...coordonnees(reglages()), nom: nomEntreprise, telephone: (reglages().emetteur || {}).telephone || "", lien_avis: ((reglages().emetteur || {}).lien_avis || "").trim(), devise }, langue }), ...variablesVoucher({ reservation: r, type: x.type, trajet, partage, mot: t("environ"), phrase: t("phrase_ramassage"), paiement, solde: pay.surPlace || pay.verse !== null ? pay.reste : res.reste > 0 ? res.reste : null, devise, entreprise: nomEntreprise, chauffeur: t("m_paiement"), langue, t }), ...pickupImpose(x, { trajet, partage, langue, t, textesAJour }) },
   });
   return sansLignesVides(message);
+}
+
+// L'atelier des vouchers peut imposer « around » (ou l'interdire) : la ligne de pickup du message dit alors la même heure que le voucher.
+// La phrase sur les autres clients ne suit que le vrai ramassage partagé (`partage`). Rien d'imposé : rien ne change.
+function pickupImpose(x, { trajet, partage, langue, t, textesAJour }) {
+  const r = x.reservation;
+  const { environ } = (!textesAJour && dispositionGelee(r, langue)) || dispositionDuVoucher(r, x.type, sourcesVoucher(r, x.prestation || null).prestation);
+  if (!environ) return {};
+  const sans = (cle) => (cle === "phrase_ramassage" && !partage ? "" : t(cle));
+  return { pickup: variablesVoucher({ reservation: r, type: x.type, trajet, partage: environ === "toujours", mot: t("environ"), phrase: sans("phrase_ramassage"), langue, t: sans }).pickup };
 }
 
 // `avantNavigation` (espace unifié, migration 63) : appelé à la fermeture de la fenêtre, avant toute navigation (retour dans l'entreprise de
@@ -209,7 +220,7 @@ export function envoyerVoucher(x, { avantNavigation = null, depuisConversation =
     };
     // Choisi : le voucher partira avec les textes d'aujourd'hui. Rien n'est écrit avant que l'envoi soit noté ; fermer la fenêtre sans envoyer laisse le voucher tel que le client l'a reçu.
     if (textesAJour) return blocTextes.replaceChildren(h("p", null, tr("Ce voucher partira avec les textes d'aujourd'hui. Rien n'est enregistré avant l'envoi : si vous fermez la fenêtre sans envoyer, il garde ses textes d'alors.")), h("button", { type: "button", class: "secondaire", onclick: annuler }, tr("Annuler")));
-    if (!confirmerTextes) return blocTextes.replaceChildren(h("p", null, tr("Les textes de ce voucher ont changé dans les réglages depuis son envoi : il garde ceux d'alors.")), h("button", { type: "button", class: "secondaire", onclick: () => ((confirmerTextes = true), majTextes()) }, tr("Renvoyer avec les textes à jour")));
+    if (!confirmerTextes) return blocTextes.replaceChildren(h("p", null, liste.includes("mise_en_page") ? tr("Les textes ou les lignes de ce voucher ont changé dans les réglages depuis son envoi : il garde ceux d'alors.") : tr("Les textes de ce voucher ont changé dans les réglages depuis son envoi : il garde ceux d'alors.")), h("button", { type: "button", class: "secondaire", onclick: () => ((confirmerTextes = true), majTextes()) }, tr("Renvoyer avec les textes à jour")));
     // La confirmation remplace le bouton touché : « Confirmer » ne se débloque qu'après un court délai (un double tap ne la passe pas) et le focus reste sur le texte, sans remonter la page (R447-26).
     const texte = h("p", { tabindex: "-1" }, tr("Les textes de ce voucher seront remplacés par ceux d'aujourd'hui au moment de l'envoi."));
     const confirmer = h("button", { type: "button", class: "principal", disabled: true, onclick: () => {

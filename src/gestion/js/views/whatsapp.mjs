@@ -5,6 +5,7 @@
 // conversation à droite (même mise en page que l'onglet Assistant).
 // Réservé aux administrateurs de Secret et de Taxi (la base l'impose, le menu aussi) : Mook ne voit ni l'écran ni le menu.
 // Une notification ouvre « #/whatsapp?c=<conversation>&entite=<entreprise> » : app.mjs passe dans l'entreprise, l'écran ouvre la conversation.
+import { coordonnees } from "../variables-agence-calc.mjs";
 import { etat, modifier, entitesAccessibles, estSuperAdmin, estAdmin, permissionsDe, droitsWhatsAppEnBase, voitToutDans, nomClient, naviguer, changerEntite, reglagesDe, resumeDossierDans, chargerDocumentsDe } from "../etat.mjs";
 import { h, toast, confirmer, icone, puces, modal, champ, squelette } from "../ui.mjs";
 import { formatMontant, aujourdhui } from "../calc.mjs";
@@ -2184,7 +2185,7 @@ function saisieDe(c) {
     const c = ctx.c;
     const client = clientDe(c);
     const nom = client ? nomClient(client) : c.nom || "";
-    const corps = remplirGabarit(m.corps, { client: nom, prenom: (client && client.prenom) || String(nom).split(" ")[0] || "", entreprise: (entite(c.entite_id) || {}).nom || "" });
+    const corps = remplirGabarit(m.corps, { ...coordonnees(reglagesDe(c.entite_id || etat.entiteId)), client: nom, prenom: (client && client.prenom) || String(nom).split(" ")[0] || "", entreprise: (entite(c.entite_id) || {}).nom || "" });
     const r = inserer(zone.value, s.rep.decl, corps);
     zone.value = r.texte;
     zone.setSelectionRange(r.curseur, r.curseur);

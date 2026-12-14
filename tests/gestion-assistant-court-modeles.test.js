@@ -218,10 +218,12 @@ test("message avec le voucher : l'envoi direct, le lien wa.me et les cartes de l
   assert.match(lire("src/gestion/js/operations-calc.mjs"), /for \(const cle of \["voucher", "confirmation"\]\)/);
 });
 
-test("écran Messages : l'usage « Message avec le voucher » et la note « Utilisé sous le voucher »", () => {
+test("écran Messages : l'usage « Message avec le voucher » et la note « Utilisé sous le voucher »", async () => {
   const messages = lire("src/gestion/js/views/messages.mjs");
   assert.match(messages, /\{ cle: "voucher", pour: "client", libelle: N_\("Message avec le voucher"\), modes: \["excursions", "taxi"\] \}/);
-  assert.match(messages, /Message avec le voucher : \{pickup\} \{jour\} \{paiement\} \{ENTREPRISE\}/);
+  // Les variables du message sous le voucher s'insèrent par des boutons dans l'éditeur (14.12.2026).
+  const { variablesDeLUsage } = await import("../src/gestion/js/variables-agence-calc.mjs");
+  for (const v of ["pickup", "jour", "paiement", "ENTREPRISE"]) assert.ok(variablesDeLUsage("voucher").includes(v), v);
   assert.match(messages, /sousVoucher && !sousVoucher\.defaut && sousVoucher\.id === m\.id \? h\("span", \{ class: "tag tag-voucher" \}, tr\("Utilisé sous le voucher"\)\) : null/);
   assert.match(messages, /tr\("Utilisé sous le voucher : le modèle de départ « \{titre\} »\.", \{ titre: sousVoucher\.titre \}\)/);
   // Le message choisi, comme gabaritConfirmationVoucher : un « voucher » enregistré, sinon le modèle de départ, sinon la confirmation.

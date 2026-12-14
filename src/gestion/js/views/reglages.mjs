@@ -1068,7 +1068,7 @@ export function vueReglages() {
     recherche,
     h("p", { class: "reg-groupe-titre" }, tr("L'entreprise")),
     barre,
-    groupe(tr("Messages et site"), [moduleActif("messages") ? lien("#/messages", tr("Messages types")) : null, moduleActif("bandeau_site") && peut("dossiers.ecrire") ? lien("#/bandeau", tr("Bandeau du site")) : null]),
+    groupe(tr("Messages et site"), [ztp ? null : lien("#/atelier", taxi ? tr("Composer la confirmation") : tr("Composer les vouchers")), moduleActif("messages") ? lien("#/messages", tr("Messages types")) : null, moduleActif("bandeau_site") && peut("dossiers.ecrire") ? lien("#/bandeau", tr("Bandeau du site")) : null]),
     groupe(tr("Données"), [peut("clients.ecrire") || (peut("partenaires.ecrire") && moduleActif("partenaires")) ? lien("#/import", tr("Importer")) : null, estSuperAdmin() ? lien("#/champs", tr("Champs de l'agence")) : null, sauvegarde, historique]),
     groupe(tr("Contrôle"), [peut("journal.voir") ? lien("#/journal", tr("Journal")) : null, estSuperAdmin() ? lien("#/admin", tr("Administration"), tr("Administration : entreprises et accès")) : null, peut("journal.voir") && moduleActif("assistant") ? lien("#/assistant", tr("Suivi de l'Assistant")) : null])
   );

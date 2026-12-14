@@ -13,13 +13,13 @@ import { SIEGES_MAX, siegesLus, siegesTotal, siegesAChoisir } from "./sieges-cal
 // Rend [{ cle, ligneIds, libelle, date, personnes, type }] ; `type` est le modèle de voucher (null : pas de voucher, une option par exemple).
 // `pickup` et `dropoff` : les deux bouts du trajet, tels que la Booking confirmation les imprimerait sans saisie.
 // `transfertAuto` : le type de transfert que le voucher imprimera sans choix (« partage » pour un trajet du catalogue).
-export function servicesCreation(lignes, { prestations = [], partenaires = [], trajets = [] } = {}) {
+export function servicesCreation(lignes, { prestations = [], partenaires = [], trajets = [], genres = [] } = {}) {
   const prets = lignes.map((l) => (l.titre || l.kind === "texte" ? l : { ...l, titre: l.libelle }));
   return reservationsDepuisDocument({ dossier_id: "", contenu: { lignes: prets } }, { uid: () => "" }).map(({ reservation: r }) => {
     const prestation = r.prestation_id ? prestations.find((p) => p.id === r.prestation_id) || null : null;
     const partenaire = r.partenaire_id ? partenaires.find((p) => p.id === r.partenaire_id) || null : null;
     const trajet = r.trajet_id ? trajets.find((t) => t.id === r.trajet_id) || null : null;
-    return { cle: r.ligne_id, ligneIds: (r.details && r.details.lignes_ids) || [r.ligne_id], libelle: r.libelle, date: r.date_service || "", personnes: r.personnes, type: typeVoucher(r, prestation, partenaire, trajet), transfertAuto: typeTransfert(prestation, r, trajet), trajet: !!trajet, pickup: libelleClient(pickupDepuisLibelle(r, prestation, trajet)), dropoff: libelleClient(dropOffDepuisLibelle(r, prestation, trajet)) };
+    return { cle: r.ligne_id, ligneIds: (r.details && r.details.lignes_ids) || [r.ligne_id], libelle: r.libelle, date: r.date_service || "", personnes: r.personnes, type: typeVoucher(r, prestation, partenaire, trajet, genres), transfertAuto: typeTransfert(prestation, r, trajet), trajet: !!trajet, pickup: libelleClient(pickupDepuisLibelle(r, prestation, trajet)), dropoff: libelleClient(dropOffDepuisLibelle(r, prestation, trajet)) };
   });
 }
 
