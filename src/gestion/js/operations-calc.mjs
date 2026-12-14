@@ -1899,6 +1899,10 @@ export const voucherBloque = (r, client = {}, type = "") => controlesVoucher(r, 
 // Un lieu de pickup qui nomme un point d'embarquement (« Saladan Pier ») peut servir de quai quand aucun autre n'est connu ; un hôtel, jamais.
 export const estLieuDEmbarquement = (v) => /\b(pier|jetty|quai|port|harbou?r|embarcad[eè]re|ponton)\b/i.test(String(v ?? ""));
 
+// Billet de bateau sans heure ni lieu de pickup : rien à réclamer, ni rappel à préparer (Jérémy, 14.12.2026).
+export const billetSansPickup = (r, { prestation = null, partenaire = null, trajet = null, genres = [] } = {}) =>
+  !lieuRenseigne(r.heure_pickup) && !lieuRenseigne(r.lieu_pickup) && typeVoucher(r, prestation, partenaire, trajet, genres) === "billet";
+
 // ---- Feuille du jour ---------------------------------------------------------------------------------------------
 // Les réservations d'une date, par partenaire, pour le chauffeur ou le capitaine : heure, client, téléphone, hôtel, personnes, prestation.
 // `contexte.client(r)` renvoie le client d'une réservation, `contexte.partenaire(id)` son nom, `contexte.prestation(id)` (facultatif) sa prestation.

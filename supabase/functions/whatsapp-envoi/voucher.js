@@ -84,7 +84,7 @@ export async function envoyerVoucherImage(ctx, demande) {
 
   // 2. La réservation, son dossier et la fiche client, lus avec la session : la personne voit ce voucher. Administrer l'entreprise de la
   //    réservation (whatsapp_admin : Secret ou Taxi, réglages et toute l'entreprise) écarte ZTP et Mook.
-  const r = await sb.from("reservations").select("id, entite_id, dossier_id, statut, lieu_pickup, heure_pickup, prestation_id, details").eq("id", demande.reservation_id).maybeSingle();
+  const r = await sb.from("reservations").select("id, entite_id, dossier_id, statut, lieu_pickup, heure_pickup, prestation_id, trajet_id, libelle, details").eq("id", demande.reservation_id).maybeSingle();
   if (r.error) return rep(500, { erreur: "base" });
   if (!r.data) return rep(403, { erreur: "droit_manquant" });
   const adm = await sb.rpc("whatsapp_admin", { e: r.data.entite_id });
@@ -115,12 +115,20 @@ export async function envoyerVoucherImage(ctx, demande) {
   // D20 : le voucher d'un service qui a une heure de pickup mais aucun lieu ne part pas (la famille de la prestation n'est lue que dans ce cas : une location n'a pas de pickup).
   if (lieuAbsentAvecHeure(r.data)) {
     let famille = "";
+    let groupe = "";
+    let mode = "";
     if (r.data.prestation_id) {
-      const p = await sb.from("prestations").select("famille").eq("id", r.data.prestation_id).maybeSingle();
+      const p = await sb.from("prestations").select("famille, groupe").eq("id", r.data.prestation_id).maybeSingle();
       if (p.error) return rep(500, { erreur: "base" });
       famille = (p.data && p.data.famille) || "";
+      groupe = (p.data && p.data.groupe) || "";
     }
-    if (lieuManquant({ reservation: r.data, adresseFiche, famille })) return rep(409, { erreur: "lieu_manquant" });
+    if (r.data.trajet_id) {
+      const t = await sb.from("trajets").select("mode").eq("entite_id", r.data.entite_id).eq("id", r.data.trajet_id).maybeSingle();
+      if (t.error) return rep(500, { erreur: "base" });
+      mode = (t.data && t.data.mode) || "";
+    }
+    if (lieuManquant({ reservation: r.data, adresseFiche, famille, groupe, mode })) return rep(409, { erreur: "lieu_manquant" });
   }
   if (numeroDifferent(conv.telephone, telFiche) && demande.numero_confirme !== conv.telephone) return rep(409, { erreur: "numero_a_confirmer" });
 

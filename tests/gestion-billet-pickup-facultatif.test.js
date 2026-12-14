@@ -39,3 +39,24 @@ test("« À vérifier » ne réclame rien à un billet sans pickup, mais signale
   assert.deepEqual(ids("services_sans_heure"), ["lieu"]);
   assert.deepEqual(ids("services_sans_lieu"), []);
 });
+
+test("serveur WhatsApp : un billet avec une heure sans lieu part ; un transfert non", async () => {
+  const { lieuManquant } = await import("../supabase/functions/whatsapp-envoi/calc.js");
+  const r = { heure_pickup: "09:45", lieu_pickup: "", details: {} };
+  assert.equal(lieuManquant({ reservation: { ...r, trajet_id: "t" }, mode: "Speedboat" }), false);
+  assert.equal(lieuManquant({ reservation: { ...r, libelle: "Ferry Lanta → Phi Phi" } }), false);
+  assert.equal(lieuManquant({ reservation: { ...r, details: { modele_voucher: "billet" } } }), false);
+  assert.equal(lieuManquant({ reservation: { ...r, trajet_id: "t" }, mode: "Shared minivan" }), true);
+  assert.equal(lieuManquant({ reservation: { ...r, libelle: "Phi Phi speedboat tour" }, famille: "excursion" }), true);
+  assert.equal(lieuManquant({ reservation: r }), true);
+});
+
+test("point du soir : rien à réclamer à un billet sans pickup", async () => {
+  const { billetSansPickup } = await import("../src/gestion/js/operations-calc.mjs");
+  const trajet = { mode: "Speedboat" };
+  const r = { trajet_id: "t", libelle: "x", heure_pickup: "", lieu_pickup: "", details: {} };
+  assert.equal(billetSansPickup(r, { trajet }), true);
+  assert.equal(billetSansPickup({ ...r, lieu_pickup: "Lanta Cottage" }, { trajet }), false);
+  assert.equal(billetSansPickup({ ...r, heure_pickup: "08:00" }, { trajet }), false);
+  assert.equal(billetSansPickup(r, { trajet: { mode: "Shared minivan" } }), false);
+});

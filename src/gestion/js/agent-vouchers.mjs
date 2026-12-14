@@ -158,7 +158,7 @@ function sansVoucher(r, p) {
 
 // Ce qui manque à un voucher, dit à Claude (l'écran refait le contrôle complet, controlesVoucher) : la date, l'heure et le lieu de pickup.
 // Un billet de bateau sans heure ni lieu de pickup n'a rien à compléter : le pickup n'est pas forcément compris (14.12.2026).
-const estBillet = (r) => { const m = r.modele_voucher || (r.details && r.details.modele_voucher) || ""; return m ? m === "billet" : /ferry|speed ?boat|catamaran|boat ticket/i.test(String(r.libelle || "")); };
+const estBillet = (r) => { const m = r.modele_voucher || (r.details && r.details.modele_voucher) || ""; return m ? m === "billet" : !r.prestation_id && /ferry|speed ?boat|catamaran|boat ticket/i.test(String(r.libelle || "")); };
 const aCompleter = (r) => {
   const heure = !!heureDe(r.heure_pickup);
   const sansLieu = !/[\p{L}\p{N}]/u.test(texte(r.lieu_pickup, 200));
