@@ -1,0 +1,400 @@
+[
+ {
+  "id": "b0000001-0000-4000-8000-000000000001",
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
+  "famille": "excursion",
+  "groupe": "4 Islands longtail tour",
+  "libelle": "4 îles en longtail, adulte",
+  "libelle_en": "4 Islands longtail tour, adult",
+  "unite": "ad",
+  "prix_vente": "1150.00",
+  "sur_place": false,
+  "actif": true,
+  "details": {
+   "horaires": "08:30 to 16:00",
+   "inclus": "Transfer from hotel, guide, snorkelling mask, lunch, water",
+   "conditions": "Child 4 to 10 years, under 4 free"
+  }
+ },
+ {
+  "id": "b0000002-0000-4000-8000-000000000002",
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
+  "famille": "excursion",
+  "groupe": "4 Islands longtail tour",
+  "libelle": "4 îles en longtail, enfant 4 à 10 ans",
+  "libelle_en": "4 Islands longtail tour, child 4 to 10",
+  "unite": "ch",
+  "prix_vente": "750.00",
+  "sur_place": false,
+  "actif": true,
+  "details": {
+   "horaires": "08:30 to 16:00",
+   "inclus": "Transfer from hotel, guide, snorkelling mask, lunch, water",
+   "conditions": "Child 4 to 10 years, under 4 free"
+  }
+ },
+ {
+  "id": "b0000003-0000-4000-8000-000000000003",
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
+  "famille": "excursion",
+  "groupe": "Turtle Island speedboat tour",
+  "libelle": "Île de la Tortue en speedboat, adulte",
+  "libelle_en": "Turtle Island speedboat tour, adult",
+  "unite": "ad",
+  "prix_vente": "2350.00",
+  "sur_place": false,
+  "actif": true,
+  "details": {
+   "horaires": "09:00 to 15:30",
+   "inclus": "Transfer from hotel, guide, snorkelling mask, lunch, water",
+   "conditions": "Child 4 to 10 years, under 4 free"
+  }
+ },
+ {
+  "id": "b0000004-0000-4000-8000-000000000004",
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
+  "famille": "excursion",
+  "groupe": "Turtle Island speedboat tour",
+  "libelle": "Île de la Tortue en speedboat, enfant 4 à 10 ans",
+  "libelle_en": "Turtle Island speedboat tour, child 4 to 10",
+  "unite": "ch",
+  "prix_vente": "1650.00",
+  "sur_place": false,
+  "actif": true,
+  "details": {
+   "horaires": "09:00 to 15:30",
+   "inclus": "Transfer from hotel, guide, snorkelling mask, lunch, water",
+   "conditions": "Child 4 to 10 years, under 4 free"
+  }
+ },
+ {
+  "id": "b0000005-0000-4000-8000-000000000005",
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
+  "famille": "excursion",
+  "groupe": "Mangrove kayak tour",
+  "libelle": "Mangrove en kayak, adulte",
+  "libelle_en": "Mangrove kayak tour, adult",
+  "unite": "ad",
+  "prix_vente": "1290.00",
+  "sur_place": false,
+  "actif": true,
+  "details": {
+   "horaires": "08:45 to 13:00",
+   "inclus": "Transfer from hotel, guide, snorkelling mask, lunch, water",
+   "conditions": "Child 4 to 10 years, under 4 free"
+  }
+ },
+ {
+  "id": "b0000006-0000-4000-8000-000000000006",
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
+  "famille": "excursion",
+  "groupe": "Mangrove kayak tour",
+  "libelle": "Mangrove en kayak, enfant 4 à 10 ans",
+  "libelle_en": "Mangrove kayak tour, child 4 to 10",
+  "unite": "ch",
+  "prix_vente": "890.00",
+  "sur_place": false,
+  "actif": true,
+  "details": {
+   "horaires": "08:45 to 13:00",
+   "inclus": "Transfer from hotel, guide, snorkelling mask, lunch, water",
+   "conditions": "Child 4 to 10 years, under 4 free"
+  }
+ },
+ {
+  "id": "b0000007-0000-4000-8000-000000000007",
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
+  "famille": "excursion",
+  "groupe": "Bat Cave and beach tour",
+  "libelle": "Grotte aux Chauves-souris et plage, adulte",
+  "libelle_en": "Bat Cave and beach tour, adult",
+  "unite": "ad",
+  "prix_vente": "1480.00",
+  "sur_place": false,
+  "actif": true,
+  "details": {
+   "horaires": "09:15 to 15:00",
+   "inclus": "Transfer from hotel, guide, snorkelling mask, lunch, water",
+   "conditions": "Child 4 to 10 years, under 4 free"
+  }
+ },
+ {
+  "id": "b0000008-0000-4000-8000-000000000008",
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
+  "famille": "excursion",
+  "groupe": "Bat Cave and beach tour",
+  "libelle": "Grotte aux Chauves-souris et plage, enfant 4 à 10 ans",
+  "libelle_en": "Bat Cave and beach tour, child 4 to 10",
+  "unite": "ch",
+  "prix_vente": "980.00",
+  "sur_place": false,
+  "actif": true,
+  "details": {
+   "horaires": "09:15 to 15:00",
+   "inclus": "Transfer from hotel, guide, snorkelling mask, lunch, water",
+   "conditions": "Child 4 to 10 years, under 4 free"
+  }
+ },
+ {
+  "id": "b0000009-0000-4000-8000-000000000009",
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
+  "famille": "excursion",
+  "groupe": "Sunset plankton tour",
+  "libelle": "Coucher de soleil plancton, adulte",
+  "libelle_en": "Sunset plankton tour, adult",
+  "unite": "ad",
+  "prix_vente": "1390.00",
+  "sur_place": false,
+  "actif": true,
+  "details": {
+   "horaires": "15:30 to 20:00",
+   "inclus": "Transfer from hotel, guide, snorkelling mask, lunch, water",
+   "conditions": "Child 4 to 10 years, under 4 free"
+  }
+ },
+ {
+  "id": "b000000a-0000-4000-8000-00000000000a",
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
+  "famille": "excursion",
+  "groupe": "Sunset plankton tour",
+  "libelle": "Coucher de soleil plancton, enfant 4 à 10 ans",
+  "libelle_en": "Sunset plankton tour, child 4 to 10",
+  "unite": "ch",
+  "prix_vente": "950.00",
+  "sur_place": false,
+  "actif": true,
+  "details": {
+   "horaires": "15:30 to 20:00",
+   "inclus": "Transfer from hotel, guide, snorkelling mask, lunch, water",
+   "conditions": "Child 4 to 10 years, under 4 free"
+  }
+ },
+ {
+  "id": "b000000b-0000-4000-8000-00000000000b",
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000002-0000-4000-8000-000000000002",
+  "famille": "excursion",
+  "groupe": "Private longtail",
+  "libelle": "Longtail privé demi-journée, 1 à 6 personnes",
+  "libelle_en": "Private longtail half day, 1 to 6 people",
+  "unite": "grp",
+  "prix_vente": "3900.00",
+  "sur_place": false,
+  "actif": true,
+  "details": {
+   "capacite": "6",
+   "horaires": "Flexible start 08:00 to 10:00"
+  }
+ },
+ {
+  "id": "b000000c-0000-4000-8000-00000000000c",
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000002-0000-4000-8000-000000000002",
+  "famille": "excursion",
+  "groupe": "Private longtail",
+  "libelle": "Longtail privé journée, 1 à 6 personnes",
+  "libelle_en": "Private longtail full day, 1 to 6 people",
+  "unite": "grp",
+  "prix_vente": "5400.00",
+  "sur_place": false,
+  "actif": true,
+  "details": {
+   "capacite": "6",
+   "horaires": "Flexible start 08:00 to 10:00"
+  }
+ },
+ {
+  "id": "b000000d-0000-4000-8000-00000000000d",
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000003-0000-4000-8000-000000000003",
+  "famille": "activite",
+  "groupe": "Cooking class",
+  "libelle": "Cours de cuisine, par personne",
+  "libelle_en": "Cooking class, per person",
+  "unite": "pp",
+  "prix_vente": "1550.00",
+  "sur_place": false,
+  "actif": true,
+  "details": {
+   "horaires": "09:30 or 15:00",
+   "duree": "4 h",
+   "inclus": "Market visit, recipes, meal"
+  }
+ },
+ {
+  "id": "b000000e-0000-4000-8000-00000000000e",
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000003-0000-4000-8000-000000000003",
+  "famille": "activite",
+  "groupe": "Elephant visit",
+  "libelle": "Visite éthique des éléphants, adulte",
+  "libelle_en": "Ethical elephant visit, adult",
+  "unite": "ad",
+  "prix_vente": "1850.00",
+  "sur_place": false,
+  "actif": true,
+  "details": {
+   "horaires": "09:00, 13:30",
+   "duree": "2 h"
+  }
+ },
+ {
+  "id": "b000000f-0000-4000-8000-00000000000f",
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000003-0000-4000-8000-000000000003",
+  "famille": "activite",
+  "groupe": "Elephant visit",
+  "libelle": "Visite éthique des éléphants, enfant",
+  "libelle_en": "Ethical elephant visit, child",
+  "unite": "ch",
+  "prix_vente": "1250.00",
+  "sur_place": false,
+  "actif": true,
+  "details": {
+   "horaires": "09:00, 13:30",
+   "duree": "2 h"
+  }
+ },
+ {
+  "id": "b0000010-0000-4000-8000-000000000010",
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000004-0000-4000-8000-000000000004",
+  "famille": "activite",
+  "groupe": "Diving",
+  "libelle": "Baptême de plongée, par personne",
+  "libelle_en": "Discovery dive, per person",
+  "unite": "pp",
+  "prix_vente": "4200.00",
+  "sur_place": false,
+  "actif": true,
+  "details": {
+   "horaires": "07:30 to 16:00",
+   "conditions": "From 10 years"
+  }
+ },
+ {
+  "id": "b0000011-0000-4000-8000-000000000011",
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000004-0000-4000-8000-000000000004",
+  "famille": "location",
+  "groupe": "Scooter",
+  "libelle": "Location de scooter 125 cc, par jour",
+  "libelle_en": "Scooter rental 125 cc, per day",
+  "unite": "day",
+  "prix_vente": "290.00",
+  "sur_place": false,
+  "actif": true,
+  "details": {}
+ },
+ {
+  "id": "b0000012-0000-4000-8000-000000000012",
+  "entite_id": "00000000-0000-4000-8000-000000000003",
+  "partenaire_id": "a0000005-0000-4000-8000-000000000005",
+  "famille": "transfert",
+  "groupe": "Koh Lanta - Krabi Airport",
+  "libelle": "Minivan privé Koh Lanta → Krabi Airport, 1 à 8 personnes",
+  "libelle_en": "Private minivan Koh Lanta to Krabi Airport, 1 to 8 people",
+  "unite": "veh",
+  "prix_vente": "2650.00",
+  "sur_place": false,
+  "actif": true,
+  "details": {
+   "note": "Ferry included",
+   "horaires": "Any time 06:00 to 22:00"
+  }
+ },
+ {
+  "id": "b0000013-0000-4000-8000-000000000013",
+  "entite_id": "00000000-0000-4000-8000-000000000003",
+  "partenaire_id": "a0000005-0000-4000-8000-000000000005",
+  "famille": "transfert",
+  "groupe": "Koh Lanta - Krabi Town",
+  "libelle": "Minivan privé Koh Lanta → Krabi Town, 1 à 8 personnes",
+  "libelle_en": "Private minivan Koh Lanta to Krabi Town, 1 to 8 people",
+  "unite": "veh",
+  "prix_vente": "2500.00",
+  "sur_place": false,
+  "actif": true,
+  "details": {
+   "note": "Ferry included",
+   "horaires": "Any time 06:00 to 22:00"
+  }
+ },
+ {
+  "id": "b0000014-0000-4000-8000-000000000014",
+  "entite_id": "00000000-0000-4000-8000-000000000003",
+  "partenaire_id": "a0000005-0000-4000-8000-000000000005",
+  "famille": "transfert",
+  "groupe": "Koh Lanta - Ao Nang",
+  "libelle": "Minivan privé Koh Lanta → Ao Nang, 1 à 8 personnes",
+  "libelle_en": "Private minivan Koh Lanta to Ao Nang, 1 to 8 people",
+  "unite": "veh",
+  "prix_vente": "2950.00",
+  "sur_place": false,
+  "actif": true,
+  "details": {
+   "note": "Ferry included",
+   "horaires": "Any time 06:00 to 22:00"
+  }
+ },
+ {
+  "id": "b0000015-0000-4000-8000-000000000015",
+  "entite_id": "00000000-0000-4000-8000-000000000003",
+  "partenaire_id": "a0000005-0000-4000-8000-000000000005",
+  "famille": "transfert",
+  "groupe": "Koh Lanta - Phuket Airport",
+  "libelle": "Minivan privé Koh Lanta → Phuket Airport, 1 à 8 personnes",
+  "libelle_en": "Private minivan Koh Lanta to Phuket Airport, 1 to 8 people",
+  "unite": "veh",
+  "prix_vente": "5200.00",
+  "sur_place": false,
+  "actif": true,
+  "details": {
+   "note": "Ferry included",
+   "horaires": "Any time 06:00 to 22:00"
+  }
+ },
+ {
+  "id": "b0000016-0000-4000-8000-000000000016",
+  "entite_id": "00000000-0000-4000-8000-000000000003",
+  "partenaire_id": "a0000005-0000-4000-8000-000000000005",
+  "famille": "transfert",
+  "groupe": "Krabi Airport - Ao Nang",
+  "libelle": "Minivan privé Krabi Airport → Ao Nang, 1 à 8 personnes",
+  "libelle_en": "Private minivan Krabi Airport to Ao Nang, 1 to 8 people",
+  "unite": "veh",
+  "prix_vente": "750.00",
+  "sur_place": false,
+  "actif": true,
+  "details": {
+   "note": "",
+   "horaires": "Any time 06:00 to 22:00"
+  }
+ },
+ {
+  "id": "b0000017-0000-4000-8000-000000000017",
+  "entite_id": "00000000-0000-4000-8000-000000000003",
+  "partenaire_id": "a0000005-0000-4000-8000-000000000005",
+  "famille": "transfert",
+  "groupe": "Koh Lanta - Krabi Airport",
+  "libelle": "Minivan partagé Koh Lanta → Krabi Airport, par personne",
+  "libelle_en": "Shared minivan Koh Lanta to Krabi Airport, per person",
+  "unite": "pp",
+  "prix_vente": "450.00",
+  "sur_place": false,
+  "actif": true,
+  "details": {
+   "horaires": "07:30, 10:30, 13:30"
+  }
+ }
+]

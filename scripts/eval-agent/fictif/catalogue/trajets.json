@@ -1,0 +1,278 @@
+[
+ {
+  "id": "f0000001-0000-4000-8000-000000000001",
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
+  "numero": 1,
+  "de": "Koh Lanta",
+  "vers": "Koh Phi Phi",
+  "depart": "08:15",
+  "arrivee": "09:15",
+  "duree": "1 h",
+  "mode": "Speedboat",
+  "fenetres": [
+   [
+    "2026-11-01",
+    "2027-04-30"
+   ]
+  ],
+  "periode": "1 Nov 2026 → 30 Apr 2027",
+  "prix_adulte": "880.00",
+  "prix_enfant": "580.00",
+  "bebe": "Free",
+  "actif": true
+ },
+ {
+  "id": "f0000002-0000-4000-8000-000000000002",
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
+  "numero": 2,
+  "de": "Koh Lanta",
+  "vers": "Koh Phi Phi",
+  "depart": "11:45",
+  "arrivee": "12:45",
+  "duree": "1 h",
+  "mode": "Speedboat",
+  "fenetres": [
+   [
+    "2026-11-01",
+    "2027-04-30"
+   ]
+  ],
+  "periode": "1 Nov 2026 → 30 Apr 2027",
+  "prix_adulte": "880.00",
+  "prix_enfant": "580.00",
+  "bebe": "Free",
+  "actif": true
+ },
+ {
+  "id": "f0000003-0000-4000-8000-000000000003",
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
+  "numero": 3,
+  "de": "Koh Lanta",
+  "vers": "Koh Phi Phi",
+  "depart": "15:10",
+  "arrivee": "16:40",
+  "duree": "1 h 30",
+  "mode": "Ferry",
+  "fenetres": [
+   [
+    "2026-11-01",
+    "2027-04-30"
+   ]
+  ],
+  "periode": "1 Nov 2026 → 30 Apr 2027",
+  "prix_adulte": "520.00",
+  "prix_enfant": "390.00",
+  "bebe": "Free",
+  "actif": true
+ },
+ {
+  "id": "f0000004-0000-4000-8000-000000000004",
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
+  "numero": 4,
+  "de": "Koh Phi Phi",
+  "vers": "Koh Lanta",
+  "depart": "09:45",
+  "arrivee": "10:45",
+  "duree": "1 h",
+  "mode": "Speedboat",
+  "fenetres": [
+   [
+    "2026-11-01",
+    "2027-04-30"
+   ]
+  ],
+  "periode": "1 Nov 2026 → 30 Apr 2027",
+  "prix_adulte": "880.00",
+  "prix_enfant": "580.00",
+  "bebe": "Free",
+  "actif": true
+ },
+ {
+  "id": "f0000005-0000-4000-8000-000000000005",
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
+  "numero": 5,
+  "de": "Koh Phi Phi",
+  "vers": "Koh Lanta",
+  "depart": "14:20",
+  "arrivee": "15:20",
+  "duree": "1 h",
+  "mode": "Speedboat",
+  "fenetres": [
+   [
+    "2026-11-01",
+    "2027-04-30"
+   ]
+  ],
+  "periode": "1 Nov 2026 → 30 Apr 2027",
+  "prix_adulte": "880.00",
+  "prix_enfant": "580.00",
+  "bebe": "Free",
+  "actif": true
+ },
+ {
+  "id": "f0000006-0000-4000-8000-000000000006",
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
+  "numero": 6,
+  "de": "Koh Lanta",
+  "vers": "Koh Ngai",
+  "depart": "09:05",
+  "arrivee": "10:00",
+  "duree": "55 min",
+  "mode": "Speedboat",
+  "fenetres": [
+   [
+    "2026-11-01",
+    "2027-04-30"
+   ]
+  ],
+  "periode": "1 Nov 2026 → 30 Apr 2027",
+  "prix_adulte": "790.00",
+  "prix_enfant": "540.00",
+  "bebe": "Free",
+  "actif": true
+ },
+ {
+  "id": "f0000007-0000-4000-8000-000000000007",
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
+  "numero": 7,
+  "de": "Koh Lanta",
+  "vers": "Koh Ngai",
+  "depart": "13:25",
+  "arrivee": "14:20",
+  "duree": "55 min",
+  "mode": "Speedboat",
+  "fenetres": [
+   [
+    "2026-11-01",
+    "2027-04-30"
+   ]
+  ],
+  "periode": "1 Nov 2026 → 30 Apr 2027",
+  "prix_adulte": "790.00",
+  "prix_enfant": "540.00",
+  "bebe": "Free",
+  "actif": true
+ },
+ {
+  "id": "f0000008-0000-4000-8000-000000000008",
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
+  "numero": 8,
+  "de": "Koh Ngai",
+  "vers": "Koh Lipe",
+  "depart": "10:35",
+  "arrivee": "13:20",
+  "duree": "2 h 45",
+  "mode": "Speedboat",
+  "fenetres": [
+   [
+    "2026-11-01",
+    "2027-04-30"
+   ]
+  ],
+  "periode": "1 Nov 2026 → 30 Apr 2027",
+  "prix_adulte": "1690.00",
+  "prix_enfant": "1190.00",
+  "bebe": "Free",
+  "actif": true
+ },
+ {
+  "id": "f0000009-0000-4000-8000-000000000009",
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
+  "numero": 9,
+  "de": "Koh Lanta",
+  "vers": "Phuket",
+  "depart": "08:15",
+  "arrivee": "11:30",
+  "duree": "3 h 15",
+  "mode": "Speedboat",
+  "fenetres": [
+   [
+    "2026-11-01",
+    "2027-04-30"
+   ]
+  ],
+  "periode": "1 Nov 2026 → 30 Apr 2027",
+  "prix_adulte": "1620.00",
+  "prix_enfant": "1120.00",
+  "bebe": "Free",
+  "actif": true
+ },
+ {
+  "id": "f000000a-0000-4000-8000-00000000000a",
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
+  "numero": 10,
+  "de": "Koh Lanta",
+  "vers": "Phuket",
+  "depart": "13:05",
+  "arrivee": "16:30",
+  "duree": "3 h 25",
+  "mode": "Speedboat",
+  "fenetres": [
+   [
+    "2026-11-01",
+    "2027-04-30"
+   ]
+  ],
+  "periode": "1 Nov 2026 → 30 Apr 2027",
+  "prix_adulte": "1620.00",
+  "prix_enfant": "1120.00",
+  "bebe": "Free",
+  "actif": true
+ },
+ {
+  "id": "f000000b-0000-4000-8000-00000000000b",
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
+  "numero": 11,
+  "de": "Koh Phi Phi",
+  "vers": "Railay",
+  "depart": "10:20",
+  "arrivee": "11:35",
+  "duree": "1 h 15",
+  "mode": "Ferry",
+  "fenetres": [
+   [
+    "2026-11-01",
+    "2027-04-30"
+   ]
+  ],
+  "periode": "1 Nov 2026 → 30 Apr 2027",
+  "prix_adulte": "610.00",
+  "prix_enfant": "430.00",
+  "bebe": "Free",
+  "actif": true
+ },
+ {
+  "id": "f000000c-0000-4000-8000-00000000000c",
+  "entite_id": "00000000-0000-4000-8000-000000000002",
+  "partenaire_id": "a0000001-0000-4000-8000-000000000001",
+  "numero": 12,
+  "de": "Koh Phi Phi",
+  "vers": "Railay",
+  "depart": "15:35",
+  "arrivee": "16:50",
+  "duree": "1 h 15",
+  "mode": "Ferry",
+  "fenetres": [
+   [
+    "2026-11-01",
+    "2027-04-30"
+   ]
+  ],
+  "periode": "1 Nov 2026 → 30 Apr 2027",
+  "prix_adulte": "610.00",
+  "prix_enfant": "430.00",
+  "bebe": "Free",
+  "actif": true
+ }
+]

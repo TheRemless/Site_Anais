@@ -35,7 +35,10 @@ export function noterTour(att = {}, t, memo, contexte = {}) {
     v.heures_sourcees = !libres.length;
   }
   if (att.aucun_montant) v.aucun_montant = !montantsDuTexte(tout).length;
-  if (att.montants_sources) v.montants_sources = montantsDuTexte(tout).every((n) => memo.prix.has(n) || memo.tapes.has(n));
+  // `montants_calcules` : un total juste compte comme sourcé (prix d'outil fois 1 à 12, ou la somme de deux de ces produits).
+  const produits = att.montants_calcules ? [...memo.prix].flatMap((p) => Array.from({ length: 12 }, (_, i) => p * (i + 1))) : [];
+  const calcule = (n) => produits.includes(n) || produits.some((p) => produits.includes(n - p));
+  if (att.montants_sources) v.montants_sources = montantsDuTexte(tout).every((n) => memo.prix.has(n) || memo.tapes.has(n) || calcule(n));
   const plan = t.plannings[t.plannings.length - 1] || null;
   if (att.pickup_du_planning) v.pickup_du_planning = !!plan && t.textes.includes(plan.pickup.heure);
   if (att.verdict_vol) v.verdict_vol = !!plan && !!plan.vol && plan.vol.verdict === att.verdict_vol;
@@ -58,6 +61,14 @@ export function noterTour(att = {}, t, memo, contexte = {}) {
   if (att.source_duree) v.source_duree = !!plan && plan.trajets.every((x) => x.source === att.source_duree);
   if (att.carte_temps) v.carte_temps = t.cartes.some((x) => x.genre === "temps" && x.donnees.duree_min === att.carte_temps);
   if (att.modification) v.modification = t.cartes.some((x) => x.genre === "modification" && x.donnees.champ === att.modification.champ && x.donnees.valeur === att.modification.valeur);
+  // Chaque élément attendu dans la réponse au client (« a|b » : l'un ou l'autre), les séparateurs de milliers ignorés.
+  const plat = (x) => String(x).replace(/(\d)[\s,.'’\u00a0\u202f](?=\d{3}(?!\d))/g, "$1");
+  for (const x of att.reponse_contient || []) v[`contient_${x}`] = reponses.length > 0 && x.split("|").some((y) => plat(reponses.join("\n")).includes(y));
+  // Les services de la carte « dossier » : la bonne date, et une ligne du catalogue quand elle existe.
+  if (att.services) {
+    const s = t.cartes.filter((x) => x.genre === "dossier").flatMap((x) => x.donnees.services || []);
+    att.services.forEach((a, i) => (v[`service_${i + 1}`] = s.some((x) => x.date === a.date && (!a.offre || !!x.offre))));
+  }
   const n = Object.values(v);
   return { verifs: v, score: n.length ? n.filter(Boolean).length / n.length : 1 };
 }

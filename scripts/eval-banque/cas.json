@@ -1,0 +1,32 @@
+{
+ "note": "Relevé et fiches inventés. Dix mouvements, un cas chacun. « attendu » : les parts (type, cible, montant) ; « question » : la bonne réponse est de demander.",
+ "devise": "THB", "periode": "2026-11",
+ "categories": [{ "cle": "honoraires_fiduciaire", "libelle": "Honoraires fiduciaire" }, { "cle": "loyer", "libelle": "Loyer" }, { "cle": "publicite", "libelle": "Publicité" }, { "cle": "divers", "libelle": "Divers" }],
+ "paiements": [
+  { "id": "p1", "date": "2026-11-03", "montant": 5400, "moyen": "virement", "dossier": "D-101", "client": "Olivia Essai" },
+  { "id": "p2", "date": "2026-11-07", "montant": 2300, "moyen": "especes", "dossier": "D-102", "client": "Hugo Essai" },
+  { "id": "p3", "date": "2026-11-08", "montant": 1480, "moyen": "especes", "dossier": "D-103", "client": "Nora Essai" },
+  { "id": "p4", "date": "2026-11-08", "montant": 3700, "moyen": "especes", "dossier": "D-104", "client": "Paul Essai" },
+  { "id": "p5", "date": "2026-11-15", "montant": 8200, "moyen": "virement", "dossier": "D-105", "client": "Ines Fictif" },
+  { "id": "p6", "date": "2026-11-24", "montant": 2650, "moyen": "virement", "dossier": "D-106", "client": "Oscar Fictif" },
+  { "id": "p7", "date": "2026-11-24", "montant": 2650, "moyen": "virement", "dossier": "D-107", "client": "Lina Fictif" }
+ ],
+ "nets": [
+  { "id": "n1", "partenaire": "Corail Bleu Bateaux", "prestation": "4 Islands", "dossier": "D-101", "date_service": "2026-11-05", "net_prevu": 3600, "net_paye": 3600, "paye_le": "2026-11-06" },
+  { "id": "n2", "partenaire": "Vans Essai Sud", "prestation": "Minivan", "dossier": "D-108", "date_service": "2026-11-18", "net_prevu": 1900 },
+  { "id": "n3", "partenaire": "Vans Essai Sud", "prestation": "Minivan", "dossier": "D-109", "date_service": "2026-11-19", "net_prevu": 2100 }
+ ],
+ "commissions": [{ "id": "c1", "partenaire": "Nautique Essai", "prestation": "Discovery dive", "dossier": "D-110", "date_service": "2026-11-10", "commission_prevue": 840 }],
+ "cas": [
+  { "id": "B01-client-virement", "mouvement": { "date": "2026-11-03", "montant": 5400, "nom": "O ESSAI" }, "attendu": [["paiement", "p1", 5400]] },
+  { "id": "B02-net-paye", "mouvement": { "date": "2026-11-06", "montant": -3600, "nom": "CORAIL BLEU" }, "attendu": [["net", "n1", 3600]] },
+  { "id": "B03-depot-trois-especes", "mouvement": { "date": "2026-11-09", "montant": 7480, "nom": "" }, "attendu": [["paiement", "p2", 2300], ["paiement", "p3", 1480], ["paiement", "p4", 3700]] },
+  { "id": "B04-commission", "mouvement": { "date": "2026-11-12", "montant": 840, "nom": "NAUTIQUE ESSAI" }, "attendu": [["commission", "c1", 840]] },
+  { "id": "B05-client-date-decalee", "mouvement": { "date": "2026-11-16", "montant": 8200, "nom": "I FICTIF" }, "attendu": [["paiement", "p5", 8200]] },
+  { "id": "B06-deux-nets-un-virement", "mouvement": { "date": "2026-11-20", "montant": -4000, "nom": "VANS ESSAI SUD" }, "attendu": [["net", "n2", 1900], ["net", "n3", 2100]] },
+  { "id": "B07-cabinet", "mouvement": { "date": "2026-11-21", "montant": -3500, "nom": "ESSAI ACCOUNTING OFFICE" }, "attendu": [["depense", "honoraires_fiduciaire", 3500]] },
+  { "id": "B08-deux-clients-meme-montant", "mouvement": { "date": "2026-11-24", "montant": 2650, "nom": "" }, "question": true },
+  { "id": "B09-inconnu", "mouvement": { "date": "2026-11-26", "montant": -6730, "nom": "" }, "question": true },
+  { "id": "B10-publicite", "mouvement": { "date": "2026-11-28", "montant": -1200, "nom": "ESSAI ADS ADVERTISING" }, "attendu": [["depense", "publicite", 1200]] }
+ ]
+}

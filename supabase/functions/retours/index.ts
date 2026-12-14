@@ -15,7 +15,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import { depasseLimiteDuJour, libererQuota, lireQuota, limiteRetenue, refusQuota, reserverQuota } from "../_socle/quota.js";
 import { organisationDuCompte, verifierOptions } from "../_socle/options.js";
 import { dateBangkok, debutJourBangkok, detailErreurApi } from "../assistant/calc.js";
-import { estCreditEpuise } from "../assistant/budget.js";
+import { estCreditEpuise, estSurcharge } from "../assistant/budget.js";
 import { DEPOT, LIMITE_JOUR_DEFAUT } from "../ameliorations/calc.js";
 import {
   DELAI_MODELE_MS, FAMILLE_QUOTA, LABEL, LIMITE_JOUR, MODELE, USAGE, USAGE_REPLI,
@@ -188,15 +188,20 @@ Deno.serve(async (req) => {
     return json({ erreur: "limite_du_jour", limite: LIMITE_JOUR }, 429);
   }
 
-  const anthropic = new Anthropic({ apiKey: cle, timeout: DELAI_MODELE_MS, maxRetries: 0 });
+  // Une surcharge ou une limite de débit se rappelle deux fois ; le signal borne le tout (rappels et attente demandée compris) au même délai
+  // qu'avant : l'écran n'attend pas plus longtemps.
+  // Le dernier statut reçu : coupé pendant l'attente d'un rappel, un 429 ou un 529 reste « très demandé » (R431-21).
+  let recu = 0;
+  const anthropic = new Anthropic({ apiKey: cle, timeout: DELAI_MODELE_MS, maxRetries: 2, fetch: async (u: string | URL | Request, o?: RequestInit) => { const r = await fetch(u, o); recu = r.status; return r; } });
   const parametres = parametresAppel(demande.action, invite(demande));
+  const borne = AbortSignal.timeout(DELAI_MODELE_MS);
   const debut = Date.now();
   let message: Anthropic.Beta.BetaMessage | null = null;
   let statut = "ok";
   let reponse: Record<string, unknown> = { erreur: "indisponible" };
   let code = 502;
   try {
-    message = await anthropic.beta.messages.create(parametres as unknown as Anthropic.Beta.MessageCreateParamsNonStreaming);
+    message = await anthropic.beta.messages.create(parametres as unknown as Anthropic.Beta.MessageCreateParamsNonStreaming, { signal: borne });
     const lu = lireReponse(message);
     const valide = lu.ok ? (demande.action === "resume" ? validerResume(lu.valeur) : validerQuestions(lu.valeur)) : lu;
     if (!valide.ok) statut = String((valide as { statut?: string }).statut || "invalide");
@@ -210,7 +215,9 @@ Deno.serve(async (req) => {
       statut = "credit_epuise";
       reponse = { erreur: "credit_epuise" };
       code = 503;
-    } else if (err instanceof Anthropic.RateLimitError) {
+    } else if (borne.aborted && recu !== 429 && recu !== 529) {
+      statut = "delai";
+    } else if (borne.aborted || err instanceof Anthropic.RateLimitError || estSurcharge(err)) {
       statut = "occupe";
       reponse = { erreur: "occupe" };
       code = 429;

@@ -27,6 +27,9 @@ export const PLAFOND_WHATSAPP_MOIS_USD = 15;
 // Temps total d'une préparation, attente comprise, sous la limite de 150 s d'une fonction Supabase.
 export const DUREE_BOITE_MS = 75_000;
 // `unifie` : espace unifié Secret et Taxi (les deux catalogues, chaque ligne avec son entreprise).
+// Fin dure d'une exécution (tri et préparation, ou promesse et résumé), comptée depuis son départ. Pour une préparation : passé ce délai, le flux est coupé même en plein appel (boucle.js, limiteMur), pour que la proposition ne reste
+// jamais « en cours » quand la fonction s'arrête à 150 s. C'est ce qui permet de rappeler l'API après une surcharge.
+export const FIN_BOITE_MS = 110_000;
 export const outilsWhatsapp = ({ unifie = false } = {}) => (unifie ? OUTILS_UNIFIES : OUTILS).filter((o) => OUTILS_WHATSAPP.includes(o.name));
 
 const court = (t, n) => {
@@ -225,6 +228,16 @@ ${lignes || "(aucun texte)"}
 Réponds uniquement par un objet JSON sur une ligne : {"preparer": true|false, "motif": "...", "entreprise": "${[...slugs, "inconnu"].join("|")}", "nom_client": "", "type_contact": "client|partenaire|apporteur|personnel|inconnu", "raison_type": ""}`;
 }
 
+// Une surcharge d'Anthropic (529), une limite de débit (429) ou une coupure dure souvent une seconde : le SDK rappelle deux fois (son délai,
+// ou celui demandé par l'API) avant d'abandonner. Un appel refusé n'est pas facturé. Ces appels courts (99 % sous 4 s sur Haiku, relevé du
+// 02.12.2026) tournent en tâche de fond : le message du client est déjà rangé, rien ne l'attend.
+// Chaque essai garde 40 s, comme avant les rappels : une réponse lente pendant une surcharge aboutit toujours (R431-22).
+// `timeout` ne borne que chaque essai, et le SDK suit l'attente demandée par l'API (retry-after) sans maximum : le signal borne le tout, pour
+// que la place du quota et le jour d'une promesse soient rendus avant la fin de la fonction (R431-01). Une fonction et pas une constante : un
+// signal partagé expirerait une fois pour toutes.
+export const BORNE_APPEL_COURT_MS = 45_000;
+// `debut` : le départ de l'exécution. L'appel s'arrête aussi à FIN_BOITE_MS de ce départ, quoi qu'aient duré les lectures et l'appel d'avant.
+export const essaisAppelCourt = (debut = Date.now()) => ({ timeout: 40_000, maxRetries: 2, signal: AbortSignal.timeout(Math.max(1, Math.min(BORNE_APPEL_COURT_MS, debut + FIN_BOITE_MS - Date.now()))) });
 // L'appel du tri par Claude Haiku 5.5. Bug du 20.11.2026 (07:32 UTC) : avec max_tokens à 10, la réflexion adaptative de Haiku 5.5 (active
 // par défaut) a consommé les 10 jetons, le texte est revenu vide et la fonction est sortie sans trace. Ici : réflexion coupée (permis par
 // Haiku 5.5 à l'effort par défaut), effort bas et assez de jetons pour l'objet JSON.
