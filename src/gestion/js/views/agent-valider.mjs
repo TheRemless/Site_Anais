@@ -80,7 +80,7 @@ export async function enregistrerReservation(valeurs, message, ancienne = null, 
       ferme();
       fin(r);
     };
-    const form = formulaireReservation(valeurs, (res) => terminer(res ? (toast(message), { ok: true, reservation: { ...res, dossier_id: res.dossier_id || (ancienne && ancienne.dossier_id) || valeurs.dossier_id } }) : { ok: false, motif: tr("Rien n'a été enregistré.") }), { base: ancienne || valeurs, avantEnregistrer: avantEnregistrer ? async () => { const arret = await avantEnregistrer(); if (arret) terminer({ ok: false, motif: arret }); return arret; } : null });
+    const form = formulaireReservation(valeurs, (res) => terminer(res ? (toast(message), { ok: true, reservation: { ...res, dossier_id: res.dossier_id || (ancienne && ancienne.dossier_id) || valeurs.dossier_id } }) : { ok: false, motif: tr("Rien n'a été enregistré.") }), { base: ancienne || valeurs, avantEnregistrer: avantEnregistrer ? async () => { const arret = await avantEnregistrer(); if (arret) terminer({ ok: false, motif: arret }); return arret; } : null, carte: true, cachee: true });
     ferme = modal(tr("Réservation"), form, { cache: true });
     minuterie = setTimeout(() => terminer({ ok: false, motif: tr("Rien n'a été enregistré : ouvrez « Vérifier avant ».") }), 60_000);
     form.requestSubmit();

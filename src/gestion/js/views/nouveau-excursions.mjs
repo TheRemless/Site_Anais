@@ -27,6 +27,7 @@ import { libellesDossier } from "../libelles-modele.mjs";
 import { teteSection } from "./listes-commun.mjs";
 import { brouillonEcran } from "../brouillon-ecran.mjs";
 import { noteBrouillon } from "./brouillon-note.mjs";
+import { appliquerFormulaire } from "./ecrans-formulaires.mjs";
 
 export function nouveauDossierExcursions() {
   if (!peut("dossiers.ecrire")) return vide(tr("Accès réservé"), tr("Votre rôle ne permet pas de créer un dossier."), h("a", { class: "bouton secondaire", href: "#/dossiers" }, tr("Retour aux dossiers")));
@@ -481,6 +482,9 @@ export function nouveauDossierExcursions() {
   );
   controle = suivreErreurs(formulaire, collecter, { titreResume: (n) => tr("{n} points à corriger avant de créer", { n }) });
 
+  // Les réglages de l'agence (« Personnaliser ») : le dossier, et la fiche du client créée ici. Avant le brouillon, qui passe après.
+  appliquerFormulaire("dossier", formulaire, { nouveau: true });
+  appliquerFormulaire("client", blocNouveau, { nouveau: true, lien: false });
   const brouillon = brouillonEcran(`nouveau:${etat.session.id}:${etat.entiteId}:${location.hash.split("?")[1] || ""}`, demande ? JSON.stringify(demande) : "");
   const champsGardes = { prenom: nvPrenom, nom: nvNom, telephone: nvTel, hotel: nvHotel, chambre: nvChambre, adultes: nbAdultes, enfants: nbEnfants, notes };
   const saisieEnCours = () => ({

@@ -9,7 +9,9 @@ import { adresseApresEntreprise } from "./coque-calc.mjs";
 // Feuille du jour, Mon compte ; puis Mes retours et Ce que l'outil note ; puis les autres écrans ouverts à la personne (aucune entrée ne se perd) ;
 // enfin l'entreprise et la langue. Ce qui est déjà dans la barre du bas n'y revient pas.
 const EN_TETE_PLUS = ["clients", "catalogue", "partenaires", "agent", "agent-historique", "reglages"];
-export function ouvrirPlusFeuille({ onglets, groupes: tous, sections, ouvrirMonCompte, selecteurLangue, outilsCompte, peutQuitter }) {
+// `menu` : le menu déjà disposé (ecrans-calc.mjs), sans les écrans masqués.
+export function ouvrirPlusFeuille({ onglets, menu, sections, ouvrirMonCompte, selecteurLangue, outilsCompte, peutQuitter }) {
+  const tous = [{ titre: "", items: menu.principales }, ...(menu.reglages ? [{ titre: "", items: [menu.reglages] }] : []), ...menu.autres];
   const items = tous.flatMap((g) => g.items).filter((e) => !onglets.includes(e.cle));
   const a = (cle) => items.find((e) => e.cle === cle);
   let fermer;
@@ -19,13 +21,15 @@ export function ouvrirPlusFeuille({ onglets, groupes: tous, sections, ouvrirMonC
   const lien = (e, libelle = e.libelle) => h("a", { href: e.href, "data-cle": e.cle, class: "lien-ecran", onclick: apres }, icone(e.icone, 20), h("span", null, libelle), e.badge ? h("span", { class: "badge", "aria-label": e.badgeLibelle || null }, e.badge) : null, chevron());
   const geste = (ic, libelle, onclick) => h("button", { type: "button", class: "lien-ecran", onclick }, icone(ic, 20), h("span", null, libelle), chevron());
   const feuilleDuJour = moduleActif("reservations") && (modeExcursions() || modeTaxi());
+  // Menu rangé par l'agence (« Personnaliser ») : la feuille suit son ordre, ce qui est « en haut » en tête.
+  const enTete = menu.regle ? [...menu.principales.map((e) => e.cle), "reglages"] : EN_TETE_PLUS;
   const tete = [
-    ...EN_TETE_PLUS.map(a).filter(Boolean).map((e) => lien(e, e.cle === "agent" ? tr("Conversations") : e.libelle)),
+    ...enTete.map(a).filter(Boolean).map((e) => lien(e, e.cle === "agent" ? tr("Conversations") : e.libelle)),
     feuilleDuJour ? h("a", { href: "#/feuille", class: "lien-ecran", onclick: apres }, icone("doc", 20), h("span", null, tr("Feuille du jour")), chevron()) : null,
     geste("personne", tr("Mon compte"), () => ouvrirMonCompte(apres)),
   ].filter(Boolean);
-  const retours = ["retours", "retours-notes"].map(a).filter(Boolean).map((e) => lien(e));
-  const pris = new Set([...EN_TETE_PLUS, "retours", "retours-notes"]);
+  const retours = ["retours", "retours-notes"].filter((c) => !enTete.includes(c)).map(a).filter(Boolean).map((e) => lien(e));
+  const pris = new Set([...enTete, "retours", "retours-notes"]);
   const autres = tous.map((g) => ({ ...g, items: g.items.filter((e) => !onglets.includes(e.cle) && !pris.has(e.cle)) })).filter((g) => g.items.length);
   fermer = modal(
     tr("Plus"),

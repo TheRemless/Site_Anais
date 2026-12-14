@@ -32,6 +32,7 @@ import { responsableDe, remplirResponsable, prenomDe, administrateursDe } from "
 import { numeroLicenceDe } from "./reglages-vouchers.mjs";
 import { clientsPourSauvegarde } from "../partage-clients-calc.mjs";
 import { VERSION_SAUVEGARDE, pourSauvegarde, verifierSauvegarde, absentsDeLaSauvegarde, reservationsPerdantLeurPrestataire, fusionnerPartenairesImport } from "../sauvegarde.mjs";
+import { statutRenomme } from "../ecrans-calc.mjs";
 
 // Les tables des partenaires font partie de la sauvegarde et de l'import (nets compris pour qui a le droit de les lire).
 const TABLES = ["clients", "dossiers", "documents", "paiements", "catalogue", "partenaires", "partenaires_prives", "prestations", "prestations_nets", "trajets", "trajets_nets", "reservations", "reservations_nets", "taches"];
@@ -51,7 +52,7 @@ const nomFichierEntite = (base, ext) => `${base}-${entiteActive().slug}-${aujour
 function exporterDossiers() {
   const lignes = [[tr("Référence"), tr("Client"), tr("Intitulé"), tr("Statut"), tr("Total"), tr("Reçu"), tr("Reste"), tr("Devise"), tr("Créé le"), tr("Accepté le"), tr("Début"), tr("Fin")]];
   for (const r of resumes()) {
-    lignes.push([r.dossier.ref, nomClient(r.client), r.dossier.pays, STATUTS[r.statut], r.total, r.recu, r.reste, r.devise || reglages().devise, formatDate(r.dossier.created_at), formatDate(r.dossier.accepte_le), formatDate(r.dossier.date_depart), formatDate(r.dossier.date_retour)]);
+    lignes.push([r.dossier.ref, nomClient(r.client), r.dossier.pays, statutRenomme("dossier", r.statut) || STATUTS[r.statut], r.total, r.recu, r.reste, r.devise || reglages().devise, formatDate(r.dossier.created_at), formatDate(r.dossier.accepte_le), formatDate(r.dossier.date_depart), formatDate(r.dossier.date_retour)]);
   }
   telecharger(nomFichierEntite("dossiers", "csv"), csv(lignes), "text/csv;charset=utf-8");
 }
@@ -1061,6 +1062,8 @@ export function vueReglages() {
   // Sauvegarde et Historique sont des rubriques de ce formulaire : elles passent dans « Données », comme dans la maquette.
   const sauvegarde = donnees("donnees");
   const historique = donnees("historique");
+  // Menu, Aujourd'hui, listes, formulaires et noms des statuts : leur écran à part (views/personnaliser.mjs).
+  barre.append(lien("#/personnaliser", tr("Personnaliser les écrans")));
   const navigation = h(
     "nav",
     { class: "reg-nav", "aria-label": tr("Réglages") },

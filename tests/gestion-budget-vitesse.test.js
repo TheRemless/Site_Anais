@@ -116,7 +116,8 @@ test("build : la feuille d'un seul écran porte l'empreinte de son contenu, comm
   // Plus css/liste-cherchable.css (choix avec recherche), css/atelier.css (atelier des vouchers et éditeur de messages) et css/corrections.css
   // (déplacer, fusionner, corbeille, modifier plusieurs tarifs), 14.12.2026.
   // css/prix-site.css (« Prix du site », 10.12.2026) de même.
-  assert.equal(feuilles.length, 17, feuilles.join(", "));
+  // css/ecrans.css (« Personnaliser ») aussi.
+  assert.equal(feuilles.length, 18, feuilles.join(", "));
   for (const f of feuilles) assert.ok(fs.existsSync(path.join(SITE, f)), f);
 });
 

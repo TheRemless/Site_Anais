@@ -37,6 +37,10 @@ import { typesPartenaires, nomType, typeDuPartenaire, zoneDe, zonesDe, memeZone,
 import { copier } from "./copier.mjs";
 import { doublonsPartenaire } from "../fusion-partenaires-calc.mjs";
 import { blocBanque } from "./banque-partenaire.mjs";
+import { appliquerFormulaire } from "./ecrans-formulaires.mjs";
+import { champsFournis } from "../ecrans-formulaires-calc.mjs";
+import { colonnesDe, colonnesChoisies, triDeDepart } from "../ecrans-listes-calc.mjs";
+import { contexteListes, cleListe, barreVues, vueSelonAdresse, quandChampsPrets, texteCourt } from "./ecrans-listes.mjs";
 
 export { prix, voitNets };
 // Nets et marges des tarifs : jamais en Taxi, où le chauffeur n'est pas payé par l'agence et aucun tarif n'a de net.
@@ -101,6 +105,7 @@ function servicesAVenir() {
 // Un partenaire masqué (inactif) reste dans la liste, en gris, quand on coche « Afficher les masqués » : on le retrouve et on le réactive sans l'URL (audit n° 5).
 const TELEPHONE_MQ = "not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse)";
 export function listePartenaires() {
+  vueSelonAdresse("partenaires");
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   const corps = h("div", { class: "lst-corps" });
   const mobile = matchMedia(TELEPHONE_MQ).matches;
@@ -155,14 +160,22 @@ export function listePartenaires() {
   };
   // Tri par en-tête (07.12.2026) : une colonne triée défait les groupes ; au téléphone, « Trier par ». Le dû seulement avec le droit des nets.
   const premierTel = (p) => (((p.contact || {}).telephones || [])[0] || {}).numero || null;
+  const spec = colonnesDe("partenaires", contexteListes());
+  const colonnes = () => colonnesChoisies(cleListe(), "partenaires", contexteListes());
+  const triReglage = () => {
+    const t = triDeDepart(cleListe(), "partenaires", contexteListes());
+    return t ? { cle: t.cle, decroissant: t.sens < 0 } : null;
+  };
   const tri = triColonnes({
     id: `partenaires|${etat.entiteId}`,
+    depart: triReglage(),
     colonnes: [
       { cle: "nom", titre: tr("Partenaire"), valeur: (p) => p.nom },
       { cle: "tel", titre: tr("Téléphone"), valeur: premierTel },
       ...(modeTaxi() ? [] : [{ cle: "contrat", titre: tr("Contrat"), valeur: (p) => (p.contrat || {}).fin || null }]),
       { cle: "avenir", titre: tr("À venir"), valeur: (p) => aVenir.get(p.id) || 0 },
       ...(avecDu ? [{ cle: "du", titre: tr("Dû"), valeur: (p) => (du && du.valeurs.get(p.id)) || null }] : []),
+      ...spec.filter((c) => c.extra).map((c) => ({ cle: c.cle, titre: c.titre, valeur: c.valeur })),
     ],
     surChangement: () => dessiner(),
   });
@@ -201,6 +214,10 @@ export function listePartenaires() {
       const t = etat.db.trajets.filter((x) => x.partenaire_id === p.id && x.actif !== false).length;
       return { n, t, tel: ((p.contact || {}).telephones || [])[0], masque: p.actif === false, compte: [n ? pluriel(n, N_("{n} tarif"), N_("{n} tarifs")) : "", t ? pluriel(t, N_("{n} trajet"), N_("{n} trajets")) : ""].filter(Boolean).join(", "), sous: estApporteur(p) ? [p.role, libelleCategorie(p)].filter(Boolean).join(" · ") : [p.role, zoneDe(p)].filter(Boolean).join(" · "), contrat: modeTaxi() || p.actif === false ? null : estApporteur(p) ? h("span", { class: "tag" }, tr("Apporteur")) : etatContrat(p), du: du && du.par.get(p.id), duVenir: du && du.venir.get(p.id) };
     };
+    const ajouts = (p) => {
+      const textes = colonnes().filter((c) => c.extra).map((c) => texteCourt(c, p)).filter(Boolean);
+      return textes.length ? h("span", { class: "l2 doux" }, textes.join(" · ")) : null;
+    };
     if (mobile) {
       corps.append(tri.selecteur({ partout: true }), h("ul", { class: "lst-liste lst-partenaires-liste" }, groupes.map(([titre, l]) => [
         titre ? h("li", { class: "l-groupe" }, titre) : null,
@@ -209,6 +226,7 @@ export function listePartenaires() {
           return h("li", { class: x.masque ? "inactif" : null }, h("a", { href: `#/partenaire/${p.id}` },
             h("span", { class: "l1" }, h("strong", null, p.nom, x.masque ? h("span", { class: "tag" }, tr("masqué")) : null), h("span", { class: "doux" }, x.compte)),
             x.sous ? h("span", { class: "l2" }, x.sous) : null,
+            ajouts(p),
             x.du ? h("span", { class: "l2" }, tr("Dû"), " ", h("strong", { class: "du" }, x.du)) : null,
             x.duVenir ? h("span", { class: "l2" }, tr("À venir {montant}", { montant: x.duVenir })) : null,
             h("span", { class: "l3" }, x.contrat || h("span"), aVenir.get(p.id) ? h("span", null, tr("{n} à venir", { n: aVenir.get(p.id) })) : null)
@@ -217,20 +235,24 @@ export function listePartenaires() {
       ])));
       return;
     }
+    const ouvrir = (p) => ({ href: `#/partenaire/${p.id}` });
+    const dispo = {
+      nom: [tri.entete("nom", tr("Partenaire")), (p, x) => h("td", null, h("a", { class: "fort", ...ouvrir(p) }, p.nom), x.masque ? h("span", { class: "tag" }, tr("masqué")) : null, x.sous ? h("small", null, x.sous) : null)],
+      tel: [tri.entete("tel", tr("Téléphone"), "col-tel"), (p, x) => h("td", { class: "col-tel num" }, x.tel ? x.tel.numero : "", (p.contact || {}).personne ? h("small", null, p.contact.personne) : null)],
+      contrat: modeTaxi() ? null : [tri.entete("contrat", tr("Contrat"), "col-contrat"), (p, x) => h("td", { class: "col-contrat" }, x.contrat)],
+      avenir: [tri.entete("avenir", tr("À venir"), "montant col-n"), (p) => h("td", { class: "montant col-n" }, aVenir.get(p.id) ? String(aVenir.get(p.id)) : "")],
+      du: avecDu ? [tri.entete("du", tr("Dû {devise}", { devise: reglages().devise || "" }), "montant col-du"), (p, x) => h("td", { class: "montant col-du" }, x.du || "", x.duVenir ? h("small", null, tr("à venir {montant}", { montant: x.duVenir })) : null)] : null,
+    };
+    // Les colonnes choisies, dans leur ordre.
+    const cols = colonnes().map((c) => (c.extra ? [tri.entete(c.cle, c.titre, "col-extra"), (p) => h("td", { class: "col-extra" }, c.texte(p))] : dispo[c.cle])).filter(Boolean);
     corps.append(
       h("div", { class: "lst-boite avec-pied" }, h("table", { class: "lst-table lst-partenaires" },
-        h("thead", null, h("tr", null, tri.entete("nom", tr("Partenaire")), tri.entete("tel", tr("Téléphone"), "col-tel"), modeTaxi() ? null : tri.entete("contrat", tr("Contrat"), "col-contrat"), tri.entete("avenir", tr("À venir"), "montant col-n"), avecDu ? tri.entete("du", tr("Dû {devise}", { devise: reglages().devise || "" }), "montant col-du") : null)),
+        h("thead", null, h("tr", null, cols.map(([th]) => th))),
         groupes.map(([titre, l]) => h("tbody", null,
-          titre ? h("tr", { class: "groupe" }, h("th", { colspan: String(3 + (modeTaxi() ? 0 : 1) + (avecDu ? 1 : 0)), scope: "rowgroup" }, titre, h("span", { class: "n" }, String(l.length)))) : null,
+          titre ? h("tr", { class: "groupe" }, h("th", { colspan: String(cols.length), scope: "rowgroup" }, titre, h("span", { class: "n" }, String(l.length)))) : null,
           l.map((p) => {
             const x = infos(p);
-            return h("tr", { class: `ligne${x.masque ? " inactif" : ""}`, onclick: (e) => !e.target.closest("a, button") && naviguer(`#/partenaire/${p.id}`) },
-              h("td", null, h("a", { class: "fort", href: `#/partenaire/${p.id}` }, p.nom), x.masque ? h("span", { class: "tag" }, tr("masqué")) : null, x.sous ? h("small", null, x.sous) : null),
-              h("td", { class: "col-tel num" }, x.tel ? x.tel.numero : "", (p.contact || {}).personne ? h("small", null, p.contact.personne) : null),
-              modeTaxi() ? null : h("td", { class: "col-contrat" }, x.contrat),
-              h("td", { class: "montant col-n" }, aVenir.get(p.id) ? String(aVenir.get(p.id)) : ""),
-              avecDu ? h("td", { class: "montant col-du" }, x.du || "", x.duVenir ? h("small", null, tr("à venir {montant}", { montant: x.duVenir })) : null) : null
-            );
+            return h("tr", { class: `ligne${x.masque ? " inactif" : ""}`, onclick: (e) => !e.target.closest("a, button") && naviguer(`#/partenaire/${p.id}`) }, cols.map(([, td]) => td(p, x)));
           })
         ))
       )),
@@ -241,13 +263,25 @@ export function listePartenaires() {
   const lienCorbeille = peut("partenaires.supprimer") ? h("div", { class: "cr-liens", hidden: true }, h("button", { class: "lien", type: "button", onclick: async () => (await import("./corrections.mjs")).ouvrirCorbeille() }, tr("Corbeille des partenaires"))) : null;
   if (lienCorbeille) import("./corrections.mjs").then((m) => (m.chargerStyle(), m.montrerSiDisponible(lienCorbeille)), () => {});
   const nouveau = () => (peut("partenaires.ecrire") ? h("button", { class: "secondaire petit lst-nouveau", type: "button", onclick: ouvrirNouveauPartenaire }, tr("Nouveau partenaire")) : h("span"));
+  const barreV = barreVues({
+    liste: "partenaires",
+    filtres: () => ({ q: texte, type: filtreType, zone: filtreZone, masques: masques.checked ? "1" : "", tri: tri.actif() ? { cle: tri.ordre().cle, sens: tri.ordre().decroissant ? -1 : 1 } : null }),
+    appliquer: (v) => {
+      tri.poser(triReglage());
+      const u = new URLSearchParams(Object.entries((v && v.filtres) || {}).filter(([k, x]) => k !== "tri" && x));
+      naviguer(`#/partenaires${u.toString() ? `?${u}` : ""}`);
+    },
+    apres: () => (tri.poser(triReglage()), naviguer(location.hash)),
+  });
   dessiner();
+  quandChampsPrets("partenaires", () => corps.isConnected && naviguer(location.hash));
   return h(
     "div",
     { class: "lst lst-partenaires-ecran", "data-titre": tr("Partenaires"), "data-large": "1" },
     teteSection({ titre: tr("Partenaires"), onglets: ongletsPartenaires("liste") }),
     outils,
     h("div", { class: "lst-filtres-zone lst-barre-bureau" }, cherche("rech-partenaires"), h("div", { class: "lst-filtres-types" }, ...filtres(), reglerTypes(), reglerChamps()), h("span", { class: "lst-espace" }), nouveau()),
+    barreV.noeud,
     corps,
     caseMasques(),
     lienCorbeille
@@ -776,7 +810,7 @@ export function formulairePartenaire(p, apres) {
   const ageGratuit = h("input", { id: "p-age-gratuit", inputmode: "numeric", autocomplete: "off", value: (r.ages || {}).gratuit_sous ?? "" });
   // Les champs ajoutés par l'agence.
   const fiche = saisieFiche("partenaire", p);
-  return h(
+  const noeud = h(
     "form",
     {
       class: "modal-corps",
@@ -880,6 +914,8 @@ export function formulairePartenaire(p, apres) {
     erreur,
     h("div", { class: "actions" }, h("button", { class: "principal", type: "submit" }, tr("Enregistrer")))
   );
+  appliquerFormulaire("partenaire", noeud, { nouveau: !p.id, fournis: champsFournis("partenaire", p) });
+  return noeud;
 }
 
 // Points d'embarquement et grilles de pickup du partenaire (audit n° 8). Une grille : un titre, ses départs (colonnes) et, pour chaque zone,
@@ -1227,9 +1263,12 @@ export function formulairePrestation(x, apres, options = {}) {
   const depart = new Map(montants.map((c) => [c, c.value]));
   // Dans un bloc masqué (propriété hidden d'un parent, comme le pose le navigateur).
   const masque = (c) => { for (let n = c; n; n = n.parentElement) if (n.hidden) return true; return false; };
+  // Les réglages de l'agence sur ce formulaire (« Personnaliser »), posés une fois le formulaire construit.
+  let ecran = null;
   // Enregistre la fiche ; rend la prestation enregistrée, ou null (erreur dite à la personne).
   const enregistrer = async () => {
     erreur.textContent = "";
+    if (ecran && !ecran.verifier()) return null;
     if (!partenaire.value) return (erreur.textContent = tr("Choisissez le partenaire, ou « Sans partenaire » pour un frais de parc ou un divers.")), partenaire.focus(), null;
     // Un champ masqué (tarif thaï d'une autre famille) au texte illisible retrouve sa valeur d'ouverture : il n'écrase pas l'ancienne.
     for (const c of montants) if (masque(c) && lireMontant(c.value).erreur && lireMontant(c.value).erreur !== "vide") c.value = depart.get(c);
@@ -1315,6 +1354,7 @@ export function formulairePrestation(x, apres, options = {}) {
       h("button", { class: "principal", type: "submit" }, tr("Enregistrer"))
     )
   );
+  ecran = appliquerFormulaire("tarif", noeud, { nouveau: !x.id && !options.copie, fournis: champsFournis("tarif", x) });
   for (const c of montants) if (c.parentNode && !c.readOnly) montrerCompris(c, () => reglages().devise, lireMontant);
   return noeud;
 }

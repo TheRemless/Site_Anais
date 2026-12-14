@@ -2,7 +2,8 @@
 // le 07.12.2026 (refonte fidèle à la maquette D) pour alléger le premier écran ; la coque lui passe ses écrans et ses règles de visibilité.
 import { etat, resumes, nomClient, nomPartenaire, peut, moduleActif, modeExcursions, modeTaxi, estAdmin, estSuperAdmin, naviguer, clientsProposes, clientEtranger, etiquetteClient } from "./etat.mjs";
 import { h, vider, icone, saisie } from "./ui.mjs";
-import { libelleStatut, formatMontant } from "./calc.mjs";
+import { formatMontant } from "./calc.mjs";
+import { nomStatutDossier, statutRenomme } from "./ecrans-calc.mjs";
 import { sousTitreDossier } from "./views/commun.mjs";
 import { tr, N_, pluriel, langueActive } from "./i18n.mjs";
 import { quand } from "./agent-calc.mjs";
@@ -14,7 +15,7 @@ import { rubriquesTrouvees, debutsDeMots } from "./reglages-recherche-calc.mjs";
 
 // ---- Recherche globale ----------------------------------------------------------------------------------------
 const sansAccents = (s) => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-const resultatDossier = (r) => ({ groupe: tr("Dossiers"), icone: "dossiers", titre: nomClient(r.client), detail: sousTitreDossier(r.dossier), droite: libelleStatut(r.statut), href: `#/dossier/${r.dossier.id}` });
+const resultatDossier = (r) => ({ groupe: tr("Dossiers"), icone: "dossiers", titre: nomClient(r.client), detail: sousTitreDossier(r.dossier), droite: nomStatutDossier(r.statut), href: `#/dossier/${r.dossier.id}` });
 const resultatEcran = (e) => ({ groupe: tr("Écrans"), icone: e.icone, titre: e.libelle, href: e.href });
 const resultatAction = (a) => ({ groupe: tr("Actions"), icone: a.icone, titre: a.titre, faire: a.faire });
 // Les rubriques des Réglages et de l'Administration, selon ce que la personne peut y ouvrir dans cette entreprise.
@@ -83,7 +84,7 @@ function chercher(q, { tousEcrans, siteVisible }) {
   if (paletteSite && siteVisible()) {
     const { demandesPourPalette, titreDemande, STATUTS_DEMANDE } = paletteSite;
     demandesPourPalette(etat.db.demandes_site || [], mots, { titre: titreDemande, limite: 5 }).forEach((d) =>
-      out.push({ groupe: tr("Demandes du site"), icone: "messages", titre: d.nom || d.telephone || "—", detail: titreDemande(d), droite: STATUTS_DEMANDE[d.statut] ? tr(STATUTS_DEMANDE[d.statut]) : "", href: `#/demandes?onglet=${ONGLET_DEMANDE[d.statut] || "toutes"}` })
+      out.push({ groupe: tr("Demandes du site"), icone: "messages", titre: d.nom || d.telephone || "—", detail: titreDemande(d), droite: statutRenomme("demande", d.statut) || (STATUTS_DEMANDE[d.statut] ? tr(STATUTS_DEMANDE[d.statut]) : ""), href: `#/demandes?onglet=${ONGLET_DEMANDE[d.statut] || "toutes"}` })
     );
   }
   if (peut("partenaires.lire") && moduleActif("partenaires")) {

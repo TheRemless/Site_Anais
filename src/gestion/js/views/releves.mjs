@@ -23,6 +23,7 @@ import { chargerSortisBanque } from "./paiement-partenaire.mjs";
 import { apercuA4, vide } from "./commun.mjs";
 import { partageFichiers, partager, enregistrer } from "./partage.mjs";
 import { langueActive, tr, N_, pluriel } from "../i18n.mjs";
+import { statutRenomme } from "../ecrans-calc.mjs";
 
 const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const ZIP = "application/zip";
@@ -501,7 +502,7 @@ export async function vueReleves(moisUrl, cleUrl, { cx = contexteEntreprise(), i
     const notes = [];
     if (l.origine === "autre") notes.push(h("span", { class: "rel-puce" }, tr("Prestataire changé : seules ses factures restent ici")));
     if (l.origine === "supprime") notes.push(h("span", { class: "rel-puce" }, tr("Service supprimé : seules ses factures restent ici")));
-    if (l.annule) notes.push(h("span", { class: "rel-puce" }, tr("Annulé")));
+    if (l.annule) notes.push(h("span", { class: "rel-puce" }, statutRenomme("reservation", "annule") || tr("Annulé")));
     if (l.devise_vente && l.vente_origine !== null && l.vente_origine !== undefined) notes.push(h("span", { class: "rel-puce" }, tr("Vendu {montant}", { montant: cx.formatMontant(l.vente_origine, l.devise_vente) })));
     if (l.signal === "sans_facture") notes.push(motif(l, l.manque.length ? tr("Sans facture : {raison}", { raison: raisons(l) }) : tr("Sans facture")));
     if (l.signal === "ecart") notes.push(motif(l, l.part === null ? (l.manque.length ? tr("Facturé, à revoir : {raison}", { raison: raisons(l) }) : tr("Facturé, à revoir")) : tr("Part {part}, facturé {facture}", { part: m(l.part), facture: m(l.facture) })));

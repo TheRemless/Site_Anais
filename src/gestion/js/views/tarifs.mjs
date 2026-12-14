@@ -9,8 +9,11 @@ import { resumeVariantes } from "../tarif-infos-calc.mjs";
 import { ouvrirChampsFiches, rechercheChamps } from "./champs-fiches.mjs";
 import { tr, pluriel, N_ } from "../i18n.mjs";
 import { teteSection, ongletsPartenaires } from "./listes-commun.mjs";
+import { colonnesDe, colonnesChoisies, triDeDepart } from "../ecrans-listes-calc.mjs";
+import { contexteListes, cleListe, barreVues, vueSelonAdresse, texteCourt } from "./ecrans-listes.mjs";
 
 export function vueTarifs() {
+  vueSelonAdresse("tarifs");
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   const presentes = FAMILLES.filter(([code]) => etat.db.prestations.some((p) => p.famille === code));
   // Taxi : on ouvre sur les transferts, la famille des courses (audit n° 20).
@@ -41,7 +44,12 @@ export function vueTarifs() {
   const partenaires = [...etat.db.partenaires].sort((a, b) => (a.actif === false) - (b.actif === false) || a.nom.localeCompare(b.nom));
   let courante = null;
   // L'adresse dit tous les filtres à la première ouverture : ce qu'une visite d'avant avait laissé (recherche, puce) ne s'y ajoute pas.
-  let depart = { recherche: params.get("q") || "", puce: "", extras: { partenaire: params.get("partenaire") || "" } };
+  let depart = { recherche: params.get("q") || "", puce: params.get("p") || "", extras: { partenaire: params.get("partenaire") || "" } };
+  const colonnes = () => colonnesChoisies(cleListe(), "tarifs", contexteListes());
+  const triReglage = () => {
+    const t = triDeDepart(cleListe(), "tarifs", contexteListes());
+    return t ? { cle: t.cle, decroissant: t.sens < 0 } : null;
+  };
 
   let limite = TRANCHE;
   function monter() {
@@ -63,7 +71,9 @@ export function vueTarifs() {
         { cle: "unite", titre: tr("Unité"), valeur: (x) => libelleUnite(x.unite) },
         { cle: "vente", titre: tr("Vente"), valeur: (x) => (sansPrix(x) ? null : Number(x.prix_vente)) },
         ...(nets ? [{ cle: "net", titre: tr("Net"), valeur: netDe }, { cle: "marge", titre: tr("Marge"), valeur: margeDe }] : []),
+        ...colonnesDe("tarifs", contexteListes()).filter((c) => c.extra && c.cle !== "partenaire").map((c) => ({ cle: c.cle, titre: c.titre, valeur: c.valeur })),
       ],
+      tri: triReglage(),
       rendre: (visibles, tri) => rendre(visibles, tri),
       vide: [tr("Aucun tarif pour l'instant"), tr("Les tarifs se créent depuis la fiche d'un partenaire ou avec le bouton ci-dessus.")],
       pied: (v) => [pluriel(v.length, N_("{n} tarif"), N_("{n} tarifs")), v.some((x) => x.actif === false) ? pluriel(v.filter((x) => x.actif === false).length, N_("{n} masqué"), N_("{n} masqués")) : null, v.some(sansPrix) ? pluriel(v.filter(sansPrix).length, N_("{n} prix à saisir"), N_("{n} prix à saisir")) : null].filter(Boolean),
@@ -183,6 +193,10 @@ export function vueTarifs() {
       return m ? h("span", { class: m.montant <= 0 ? "alerte" : null }, chiffre(m.montant), h("small", null, ` ${m.pct} %`)) : "";
     };
     const vente = (x) => (sansPrix(x) ? h("span", { class: "tag attention" }, tr("prix à saisir")) : chiffre(x.prix_vente));
+    const ajouts = (x) => {
+      const textes = colonnes().filter((c) => c.extra).map((c) => texteCourt(c, x)).filter(Boolean);
+      return textes.length ? h("span", { class: "l2 doux" }, textes.join(" · ")) : null;
+    };
     if (matchMedia("not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse)").matches) {
       return avecSuite(h("ul", { class: "lst-liste lst-tarifs-liste" }, groupes.map((g) => [
         g.plat ? null : h("li", { class: "l-groupe" }, ...titreGroupe(g)),
@@ -193,6 +207,7 @@ export function vueTarifs() {
             h("span", { class: "l1" }, h("strong", null, x.libelle, x.actif === false ? h("span", { class: "tag" }, tr("masqué")) : null), h("span", { class: "num" }, venteTel)),
             h("span", { class: "l2 doux" }, [g.plat ? nomPartenaire(x.partenaire_id) : "", libelleUnite(x.unite), sous(x)].filter(Boolean).join(" · ")),
             x.details && x.details.enfant !== undefined ? h("span", { class: "l2 doux" }, tr("enfant {prix}", { prix: prix(x.details.enfant) })) : null,
+            ajouts(x),
             nets ? h("span", { class: "l3" }, h("span", null, tr("net {prix}", { prix: n && n.net != null ? prix(n.net) : "n/d" })), margeTexte(x, n)) : null,
           ];
           // Le détail (inclus, conditions, frais de parc, remarque, tarif thaï) se déplie sous la ligne, pour tous ; la ligne ouvre la modification.
@@ -202,12 +217,21 @@ export function vueTarifs() {
         }),
       ])));
     }
+    const dispo = {
+      libelle: [tri.entete("libelle", tr("Prestation")), (x, n, g) => h("td", null, h("span", { class: "fort" }, x.libelle), x.actif === false ? h("span", { class: "tag" }, tr("masqué")) : null, g.plat ? h("small", null, lienPartenaire(x.partenaire_id), x.groupe ? ` · ${x.groupe}` : "") : null, sous(x) ? h("small", null, sous(x)) : null, detailPrestation(x))],
+      unite: [tri.entete("unite", tr("Unité"), "col-unite"), (x) => h("td", { class: "col-unite" }, libelleUnite(x.unite))],
+      vente: [tri.entete("vente", devise ? tr("Vente {devise}", { devise }) : tr("Vente"), "montant col-vente"), (x) => h("td", { class: "montant col-vente" }, vente(x), x.details && x.details.enfant !== undefined ? h("small", null, tr("enfant {prix}", { prix: chiffre(x.details.enfant) })) : null)],
+      net: nets ? [tri.entete("net", tr("Net"), "montant col-net"), (x, n) => h("td", { class: "montant col-net" }, n && n.net != null ? chiffre(n.net) : h("span", { class: "doux", title: tr("net n/d") }, "—"))] : null,
+      marge: nets ? [tri.entete("marge", tr("Marge"), "montant col-marge"), (x, n) => h("td", { class: "montant col-marge" }, margeTexte(x, n))] : null,
+    };
+    // Les colonnes choisies, dans leur ordre.
+    const cols = colonnes().map((c) => (c.extra ? [tri.entete(c.cle, c.titre, "col-extra"), (x) => h("td", { class: "col-extra" }, c.texte(x))] : dispo[c.cle])).filter(Boolean);
     return avecSuite(h("div", { class: "lst-boite" }, h(
       "table",
       { class: "lst-table lst-tarifs" },
-      h("thead", null, h("tr", null, choix ? h("th", { scope: "col", class: "cr-case" }, h("span", { class: "visuellement-cache" }, tr("Coché"))) : null, tri.entete("libelle", tr("Prestation")), tri.entete("unite", tr("Unité"), "col-unite"), tri.entete("vente", devise ? tr("Vente {devise}", { devise }) : tr("Vente"), "montant col-vente"), nets ? tri.entete("net", tr("Net"), "montant col-net") : null, nets ? tri.entete("marge", tr("Marge"), "montant col-marge") : null)),
+      h("thead", null, h("tr", null, choix ? h("th", { scope: "col", class: "cr-case" }, h("span", { class: "visuellement-cache" }, tr("Coché"))) : null, cols.map(([th]) => th))),
       groupes.map((g) => h("tbody", null,
-        g.plat ? null : h("tr", { class: "groupe" }, h("th", { colspan: String((nets ? 5 : 3) + (choix ? 1 : 0)), scope: "rowgroup" }, ...titreGroupe(g))),
+        g.plat ? null : h("tr", { class: "groupe" }, h("th", { colspan: String(cols.length + (choix ? 1 : 0)), scope: "rowgroup" }, ...titreGroupe(g))),
         g.lignes.map((x) => {
           const n = nets ? netPrestation(x) : null;
           // En mode « plusieurs », la ligne coche au lieu d'ouvrir ; la case garde le clavier.
@@ -220,16 +244,26 @@ export function vueTarifs() {
           };
           return h("tr", { class: `${ecrit ? "ligne" : ""}${x.actif === false ? " inactif" : ""}${choix && choix.has(x.id) ? " cr-coche" : ""}`, tabindex: ecrit && !choix ? "0" : null, "aria-label": ecrit && !choix ? tr("Modifier « {libelle} »", { libelle: x.libelle }) : null, onclick: clic, onkeydown: (e) => !choix && (e.key === "Enter" || e.key === " ") && e.target === e.currentTarget && (e.preventDefault(), ouvrir(x)) },
             choix ? h("td", { class: "cr-case" }, h("label", null, caseTarif(x, "tr"))) : null,
-            h("td", null, h("span", { class: "fort" }, x.libelle), x.actif === false ? h("span", { class: "tag" }, tr("masqué")) : null, g.plat ? h("small", null, lienPartenaire(x.partenaire_id), x.groupe ? ` · ${x.groupe}` : "") : null, sous(x) ? h("small", null, sous(x)) : null, detailPrestation(x)),
-            h("td", { class: "col-unite" }, libelleUnite(x.unite)),
-            h("td", { class: "montant col-vente" }, vente(x), x.details && x.details.enfant !== undefined ? h("small", null, tr("enfant {prix}", { prix: chiffre(x.details.enfant) })) : null),
-            nets ? h("td", { class: "montant col-net" }, n && n.net != null ? chiffre(n.net) : h("span", { class: "doux", title: tr("net n/d") }, "—")) : null,
-            nets ? h("td", { class: "montant col-marge" }, margeTexte(x, n)) : null
+            cols.map(([, td]) => td(x, n, g))
           );
         })
       ))
     )));
   }
+  const barreV = barreVues({
+    liste: "tarifs",
+    filtres: () => {
+      const e = courante.etat();
+      const t = courante.liste.tri.ordre();
+      return { famille, q: e.recherche, p: e.puce, partenaire: e.extras.partenaire, tri: t.cle ? { cle: t.cle, sens: t.decroissant ? -1 : 1 } : null };
+    },
+    appliquer: (v) => {
+      courante.liste.tri.poser(triReglage());
+      const u = new URLSearchParams(Object.entries((v && v.filtres) || {}).filter(([k, x]) => k !== "tri" && x !== undefined && x !== null));
+      naviguer(`#/tarifs${u.toString() ? `?${u}` : ""}`);
+    },
+    apres: () => (courante.liste.tri.poser(triReglage()), naviguer(location.hash)),
+  });
   if (choix) chargerFeuille("corrections", "css/corrections.css");
   monter();
   majBarre();
@@ -248,6 +282,7 @@ export function vueTarifs() {
     h("p", { class: "aide lst-aide-cat" }, modeTaxi() ? tr("Prix de vente de toutes les courses, famille par famille.") : tr("Prix de vente, nets et marges de toutes les prestations, famille par famille."), voitNets() || modeTaxi() ? "" : tr(" Les prix nets et les marges demandent le droit « prix nets ».")),
     dernier,
     barre,
+    barreV.noeud,
     corps
   );
 }

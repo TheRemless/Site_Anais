@@ -30,6 +30,7 @@ import { conversationPourVoucher, adminsWhatsApp, noterEnvoiClient } from "./vou
 import { estBookingConfirmation } from "../taxi-calc.mjs";
 import { imageVoucher, messageClientVoucher, AVERTISSEMENTS } from "./voucher-envoi.mjs";
 import { partager, copierImage, copierTexte, enregistrer, moyen } from "./partage.mjs";
+import { statutRenomme } from "../ecrans-calc.mjs";
 
 // La feuille de style du Point du soir est à part (point-soir-style.mjs) : posée une seule fois avec l'écran.
 if (typeof document !== "undefined" && !document.getElementById("css-point-soir")) {
@@ -842,7 +843,7 @@ function argentDuClient(l, jours) {
   if (!rs.length) return null;
   const dus = rs.filter((r) => r.reste > 0 && ["accepte", "acompte"].includes(r.statut));
   if (dus.length) return h("span", { class: "soir-argent du" }, tr("Reste"), " ", h("b", null, formatSommes(dus.map((r) => ({ montant: r.reste, devise: r.devise })), reglages().devise)));
-  return rs.every((r) => r.statut === "solde") ? h("span", { class: "soir-argent ok" }, tr("Soldé")) : null;
+  return rs.every((r) => r.statut === "solde") ? h("span", { class: "soir-argent ok" }, statutRenomme("dossier", "solde") || tr("Soldé")) : null;
 }
 
 // ---- À compléter, fin de journée, WhatsApp sans réponse ------------------------------------------------------------------------------------

@@ -33,6 +33,7 @@ const GROUPES = {
   automatismes_integres: N_("Rappels automatiques"),
   champs_fiches: N_("Champs des fiches"),
   assistant_reglages: N_("Réglages faits par l'Assistant"),
+  ecrans: N_("Écrans, listes et statuts"),
 };
 export const nomGroupe = (cle) => GROUPES[cle] || cle;
 

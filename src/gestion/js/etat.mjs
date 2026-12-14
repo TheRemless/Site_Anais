@@ -1,5 +1,6 @@
 // État partagé : le magasin de données, la copie en mémoire des tables et l'entreprise active.
 // `brut` contient tout ce que la base laisse voir à la personne connectée, `db` seulement l'entreprise active.
+import { reglerEcrans } from "./ecrans-calc.mjs";
 import { moduleAllume, modulesReglables, optionPrise as optionDans } from "./modules.mjs";
 import { reglerOptionAssistant } from "./agent-calc.mjs";
 import { estTaxi } from "./taxi-calc.mjs";
@@ -330,6 +331,7 @@ function rebatir() {
   const idThai = etat.voucherDepuis || etat.entiteId;
   appliquerTextesThai(etat.voucherDepuis ? reglagesDe(etat.voucherDepuis).textes_thai : db.reglages.textes_thai, responsableEntite(idThai));
   setDevise(db.reglages.devise);
+  reglerEcrans(db.reglages.ecrans, etat.session && etat.session.id, etat.entiteId);
   // Lot L7 : les montants dans la locale de l'organisation (un seul format, calc.mjs formatNombre).
   reglerFormat(contexteDe(organisation()));
   suivreIdentite(etat.store, (organisation() || {}).id);
