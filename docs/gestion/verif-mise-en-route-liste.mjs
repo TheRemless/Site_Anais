@@ -7,7 +7,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ GESTION_SRC=<repo>/src/gestion/js/ node verif-mise-en-route-liste.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, exige, autour, horsEtatFinal } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, exige, autour, horsEtatFinal, SANS_LISTES, AVEC_LISTES } from "./verif-migrations.mjs";
 import { pathToFileURL } from "node:url";
 const W = process.env.GESTION_SQL || "./";
 const SRC = process.env.GESTION_SRC ? (process.env.GESTION_SRC.startsWith("file:") ? new URL(process.env.GESTION_SRC.replace(/\/?$/, "/")) : pathToFileURL(process.env.GESTION_SRC.replace(/\/?$/, "/"))) : new URL("../../src/gestion/js/", import.meta.url);
@@ -268,12 +268,14 @@ for (const [org, admin] of [[A, adminA], [B, adminB], [C, adminC]]) {
 
 console.log("== Retour ==");
 horsEtatFinal("retour arrière et rejeu de la migration 176", 2);
+for (const f of SANS_LISTES) await db.exec(lire(f));
 await db.exec(lire(RETOUR));
 ok(!(await un("select count(*)::int n from information_schema.columns where table_name = 'organisations' and column_name = 'pret_le'")).n, "pret_le retirée");
 ok(!(await un("select to_regclass('mise_en_route_etapes') t")).t, "table retirée");
 // Même raison qu'en tête : B, créée pendant le contrôle, est datée d'avant la borne de la reprise.
 await db.exec(`update organisations set created_at = timestamptz '2026-11-01 00:00:00+00' where id = '${B}'`);
 await db.exec(lire(MIG));
+for (const f of AVEC_LISTES) await db.exec(lire(f));
 ok((await un("select pret_le from organisations where id = $1", [A])).pret_le !== null && (await un("select pret_le from organisations where id = $1", [B])).pret_le !== null, "rejouée après le retour : les organisations qui ont des dossiers sont prêtes");
 ok((await un("select pret_le from organisations where id = $1", [C])).pret_le === null, "celle qui n'en a pas ne l'est pas");
 

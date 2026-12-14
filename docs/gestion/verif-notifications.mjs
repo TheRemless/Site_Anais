@@ -11,7 +11,7 @@ import { PGlite } from "@electric-sql/pglite";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, avecRejeu, autour, horsEtatFinal } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, avecRejeu, autour, horsEtatFinal, SANS_LISTES, AVEC_LISTES } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -45,7 +45,7 @@ ok(true, "les migrations 177 et 178 se rejouent sans erreur");
 // La reprise de la 178 sur des réglages changés depuis : la 178, puis toutes les suivantes dans l'ordre (la 242 remplace
 // notification_canal_actif). La garde d'ordre du chargeur vérifie que la base est bien revenue à son état d'aujourd'hui avant la suite.
 // La 255 se retire d'abord : la 222 refuse de passer par-dessus elle. Elle revient à sa place dans la suite.
-const rejouer178 = async () => { for (const f of ["retour-255-nets-suivi-banque.sql", M178, ...autour(migrations, M178).apres]) await db.exec(lire(f)); };
+const rejouer178 = async () => { for (const f of [...SANS_LISTES, "retour-255-nets-suivi-banque.sql", M178, ...autour(migrations, M178).apres]) await db.exec(lire(f)); };
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const tous = async (sql, p = []) => (await db.query(sql, p)).rows;
@@ -509,6 +509,7 @@ ok((await un("select count(*)::int n from notifications_envois e where not exist
 
 console.log("== Retours arrière puis rejeu ==");
 horsEtatFinal("retours 178 puis 177, puis rejeu des deux", 8);
+for (const f of SANS_LISTES) await db.exec(lire(f));
 await db.exec(lire("retour-178-preferences-notifications.sql"));
 ok((await un("select to_regclass('preferences_notifications') t")).t === null, "retour-178 : la table des préférences est retirée");
 ok((await canal(u.adminA, A, ent.secret, "whatsapp.conversation_attribuee", "push")) === true, "retour-178 : notifier() revient aux défauts du catalogue");
@@ -520,6 +521,7 @@ ok((await un("select to_regclass('notifications') a, to_regclass('notifications_
 ok((await un("select count(*)::int n from abonnements_push")).n > 0, "retour-177 : les abonnements des appareils restent");
 await db.exec(lire(M177));
 await db.exec(lire(M178));
+for (const f of AVEC_LISTES) await db.exec(lire(f));
 ok((await canal(u.adminA, A, ent.secret, "whatsapp.conversation_attribuee", "push")) === false, "rejeu : la reprise de l'organisation d'origine est reposée");
 r = await notifier(A, "rappel.veille", { personnes: [u.adminA] }, { textes: textes("Après rejeu") }, "rejeu:1");
 ok(r.creees === 1, "rejeu : notifier() fonctionne");

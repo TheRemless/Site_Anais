@@ -11,7 +11,7 @@
 //   GESTION_SQL=<repo>/docs/gestion/ node verif-comptabilite-reponses.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot, horsEtatFinal } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, horsEtatFinal, avecRejeu, SANS_LISTES, AVEC_LISTES } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -39,8 +39,7 @@ ok(migrations.includes(NOTRE), "la migration 261 est dans la liste");
 const db = new PGlite();
 await db.exec(harnais);
 await db.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
-for (const f of migrations) await db.exec(lire(f));
-await db.exec(lire(NOTRE));
+for (const f of avecRejeu(migrations, NOTRE)) await db.exec(lire(f));
 ok(true, "toutes les migrations passent, et la 261 se rejoue sans erreur");
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];
@@ -339,10 +338,12 @@ const RECUE = (m, le = "2026-11-22") => ({ commission_prevue: m, commission_recu
 await db.exec("delete from comptabilite_reponses");
 
 horsEtatFinal("retour arrière et rejeu de la migration 261", 1);
+for (const f of SANS_LISTES) await db.exec(lire(f));
 await db.exec(lire(RETOUR));
 await db.exec(lire(RETOUR));
 ok((await un("select to_regclass('comptabilite_reponses') t")).t === null && (await un("select count(*)::int n from pg_proc where proname = 'comptabilite_reponse_signer'")).n === 0 && (await un("select commission_prevue::float8 v from reservations_nets where id = $1", [N])).v === 600, "le retour enlève la table et sa fonction, se rejoue, et ne touche aucune fiche");
 await db.exec(lire(NOTRE));
+for (const f of AVEC_LISTES) await db.exec(lire(f));
 ok((await repondre(deux)).ok, "la 261 se remet après son retour");
 
 console.log(echecs ? `\n${echecs} échec(s)` : "\nTout est bon");

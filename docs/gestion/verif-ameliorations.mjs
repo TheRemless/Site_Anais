@@ -5,7 +5,7 @@
 //   cp <repo>/docs/gestion/verif-ameliorations.mjs . && GESTION_SQL=<repo>/docs/gestion/ node verif-ameliorations.mjs
 import { PGlite } from "@electric-sql/pglite";
 import fs from "node:fs";
-import { migrations as migrationsDuDepot } from "./verif-migrations.mjs";
+import { migrations as migrationsDuDepot, avecRejeu } from "./verif-migrations.mjs";
 const W = process.env.GESTION_SQL || "./";
 let echecs = 0;
 const ok = (c, msg) => { if (!c) { echecs++; console.log("  ECHEC:", msg); } else console.log("  ok:", msg); };
@@ -28,9 +28,8 @@ const db = new PGlite();
 await db.exec(harnais);
 await db.exec((fs.readFileSync(W + "schema.sql", "utf8") + fs.readFileSync(W + "donnees-ztp-depart.sql", "utf8")).replace("create extension if not exists pgcrypto;", ""));
 const migrations = migrationsDuDepot();
-for (const f of migrations) await db.exec(fs.readFileSync(W + f, "utf8"));
+for (const f of avecRejeu(migrations, "migration-56-ameliorations.sql")) await db.exec(fs.readFileSync(W + f, "utf8"));
 ok(migrations.includes("migration-56-ameliorations.sql"), "la migration 56 est appliquée avec les autres, dans l'ordre des numéros");
-await db.exec(fs.readFileSync(W + "migration-56-ameliorations.sql", "utf8"));
 ok(true, "la migration 56 se rejoue sans erreur");
 
 const un = async (sql, p = []) => (await db.query(sql, p)).rows[0];

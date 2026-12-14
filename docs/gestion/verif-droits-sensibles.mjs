@@ -120,6 +120,10 @@ console.log("== Droits sensibles ==");
   // Une liste ancienne à valeur vide, d'avant le contrôle : les comparaisons tiennent, et rejouer la migration la nettoie.
   const bloque = (await un("select count(*)::int n from pg_trigger where tgname = 'verifier_droits_role'")).n === 1;
   if (bloque) await db.exec("alter table roles disable trigger verifier_droits_role");
+  // La 320 refuse aussi ces valeurs en base : sa contrainte est ôtée le temps de fabriquer la liste d'avant elle, puis reposée.
+  const SANS_NULL = "roles_permissions_sans_null";
+  const contrainte = (await un("select count(*)::int n from pg_constraint where conname = $1", [SANS_NULL])).n === 1;
+  if (contrainte) await db.exec(`alter table roles drop constraint ${SANS_NULL}`);
   for (const r of [creux, creuxSimple]) await db.query("update roles set permissions = array['clients.lire', null] where id = $1", [r]);
   ok((await geste("update roles set permissions = array['clients.lire', null, 'salaires.gerer'] where id = $1", [creux])) === "role_elargi", "liste ancienne à valeur vide : un droit sensible gagné alerte");
   const n = await compte("vide@corail.test", A.org);
@@ -129,6 +133,7 @@ console.log("== Droits sensibles ==");
   if (bloque) await db.exec("alter table roles enable trigger verifier_droits_role");
   await db.exec(lire(M256));
   ok((await droits(creux)) === '["clients.lire","salaires.gerer"]' && (await droits(creuxSimple)) === '["clients.lire"]', "la migration retire la valeur vide et garde le reste dans l'ordre");
+  if (contrainte) await db.exec(`alter table roles add constraint ${SANS_NULL} check (array_position(permissions, null) is null)`);
   // Beaucoup de rôles élargis d'un coup.
   await db.query("insert into roles (entite_id, nom, description, portee, permissions, systeme) select $1, 'Lot ' || i, '', 'toute', '{clients.lire}', false from generate_series(1, 300) i", [A.ent]);
   await vider();
