@@ -1,5 +1,6 @@
 // Le banc de rejeu de l'Assistant : chaque cas (cas/*.json, fictif) part du message d'une personne, passe par le vrai code de l'Assistant
-// (executer), valide la carte par le vrai écran sur la démonstration, et compare la réservation écrite champ par champ. Même banc que
+// (executer), valide la carte par le vrai écran sur la démonstration, et compare ce qui est écrit champ par champ : la réservation, ou pour
+// un réglage de l'outil (champ « reglages ») ce que les réglages disent après « Appliquer », puis après « Annuler ». Même banc que
 // tests/gestion-assistant-chemins.test.js. Sert à `npm test`, à `npm run rejeu` et au mode « vrai modèle » (modele.mjs).
 import fs from "node:fs";
 import path from "node:path";
@@ -29,7 +30,7 @@ export function defautsDuCas(c) {
     if (!(c.etapes || []).length && !c.lecture) d.push("rien à vérifier : ni étape ni lecture");
     for (const [i, e] of (c.etapes || []).entries()) {
       if (!e.outil || !e.entree) d.push(`étape ${i + 1} : outil et entrée`);
-      if (!e.refus && !(e.reservations || []).length) d.push(`étape ${i + 1} : aucune réservation attendue (champ « reservations »)`);
+      if (!e.refus && !(e.reservations || []).length && !e.reglages) d.push(`étape ${i + 1} : aucune réservation attendue (champ « reservations »)`);
     }
   }
   return d;
@@ -53,7 +54,9 @@ export async function preparerMonde() {
   const { ouvrirDemande } = await import("../../src/gestion/js/views/demande.mjs");
   const { typeVoucher } = await import("../../src/gestion/js/operations-calc.mjs");
   const demande = await import("../../src/gestion/js/demande-calc.mjs");
-  monde = { E, outils, tempsSimule, V, ouvrirDemande, typeVoucher, demande };
+  const regler = await import("../../supabase/functions/agent/regler.js");
+  const ecran = await import("../../src/gestion/js/views/agent-cartes-outil.mjs");
+  monde = { E, outils, tempsSimule, V, ouvrirDemande, typeVoucher, demande, regler, ecran };
   return monde;
 }
 
@@ -98,7 +101,42 @@ export function memoDuCas(p, c) {
   memo.nets = [...p.alias.values()].filter((x) => x.net != null).map((x) => ({ prestation_id: x.id, montant: x.net }));
   return memo;
 }
-export const contexteDuCas = (p, c) => ({ entiteId: p.entite.id, entite: p.entite, charger: async (n) => p.E.etat.db[n] || [], reglages: p.E.reglages(), simule: p.tempsSimule, permissions: c.permissions || ["partenaires.lire", "dossiers.ecrire"] });
+export const contexteDuCas = (p, c) => ({ entiteId: p.entite.id, entite: p.entite, charger: async (n) => p.E.etat.db[n] || [], reglages: p.E.reglages(), simule: p.tempsSimule, permissions: c.permissions || ["partenaires.lire", "dossiers.ecrire"], ...((c.etapes || []).some((e) => e.outil && /^(lire_outil|proposer_(type_partenaire|genre_service|champ|voucher|automatisme|saison))$/.test(e.outil)) ? { regler: reglerDuCas(p, c) } : {}) });
+
+// Les réglages de l'outil pour le cas : le même code que la fonction (regler.js), sur les données de la démonstration.
+const DROITS_REGLER = ["reglages.ecrire", "partenaires.lire", "partenaires.ecrire", "partenaires.prix", "partenaires.nets", "dossiers.ecrire"];
+export function reglerDuCas(p, c) {
+  const { E, regler } = p;
+  const monde = async () => ({
+    entiteId: p.entite.id, reglages: E.reglages(), champs: (await E.etat.store.champsDefinitions?.()) || [], prestations: E.etat.db.prestations, nets: E.etat.db.prestations_nets || [],
+    partenaires: E.etat.db.partenaires, permissions: c.permissions || DROITS_REGLER, superAdmin: true, aujourdhui: dateDe(0),
+  });
+  const base = { reglages: E.reglages(), permissions: c.permissions || DROITS_REGLER };
+  return { outils: regler.outilsRegler(base), consignes: regler.CONSIGNES_REGLER, executer: async (nom, entree, memo) => (nom === "lire_outil" ? regler.lireOutil(entree, await monde()) : regler.proposerOutil(nom, entree, await monde(), memo)) };
+}
+
+// Ce que les réglages disent, dans les mots d'un cas. Seules les clés attendues se comparent.
+export async function lireReglage(p) {
+  const { E } = p;
+  const r = E.reglages();
+  const defs = (await E.etat.store.champsDefinitions?.()) || [];
+  const libelle = (cle) => (defs.find((d) => d.objet === "reservation" && d.cle === cle) || {}).libelle || cle;
+  return {
+    types_partenaires: (r.partenaires?.types || []).map((t) => t.nom).filter(Boolean),
+    genres: (r.genres_service || []).filter((g) => !g.supprime).map((g) => ({ nom: g.nom, champs: g.champs.map(libelle) })),
+    champs_imprimes: defs.filter((d) => d.sur_documents && !d.masque_le).map((d) => d.libelle),
+    voucher_masques: Object.fromEntries(Object.entries(r.voucher?.atelier?.entreprise || {}).map(([m, x]) => [m, Object.keys(x.masques || {}).filter((k) => x.masques[k])])),
+    automatismes: (r.automatismes || []).map((x) => ({ quand: x.quand.type, jours: x.quand.jours, sorte: x.si.genre, alors: x.alors.type, pour: x.alors.pour || "" })),
+    saisons: Object.fromEntries([...p.alias].map(([a, x]) => [a, ((E.etat.db.prestations.find((y) => y.id === x.id) || {}).details?.saisons || []).map((s) => [s.du, s.au, s.prix])]).filter(([, l]) => l.length)),
+  };
+}
+export async function comparerReglage(p, attendu, ou) {
+  const lu = await lireReglage(p);
+  for (const [cle, voulu] of Object.entries(attendu)) {
+    assert.ok(cle in lu, `${ou} : clé inconnue « ${cle} »`);
+    assert.deepEqual(lu[cle], voulu, `${ou} : ${cle}`);
+  }
+}
 
 // Valider la carte par l'écran, comme la personne : rend les réservations écrites, dans l'ordre des services.
 export async function validerCarte(p, carte) {
@@ -154,6 +192,30 @@ export function comparerLecture(p, c) {
   for (const [k, v] of Object.entries(c.lecture.attendu)) assert.deepEqual(lu[k], v, `${c.id}, lecture : ${k}`);
 }
 
+// Une carte de réglage : appliquée par le vrai écran, comparée, puis annulée (tout revient à ce que le cas lisait avant).
+export async function rejouerReglage(p, c, brute, e, ou, i = 0) {
+  const carte = { id: `rejeu-${c.id}-${i}`, ...brute, statut: "proposee" };
+  await p.ecran.preparer();
+  const avant = await lireReglage(p);
+  const r = await p.ecran.appliquerOutil(carte, new Map());
+  assert.equal(r.ok, true, `${ou} : validation refusée : ${r.motif}`);
+  await comparerReglage(p, e.reglages, ou);
+  const { appliquer, inverse } = await import("../../src/gestion/js/agent-outil-calc.mjs");
+  const monde = { reglages: p.E.reglages(), champs: (await p.E.etat.store.champsDefinitions?.()) || [], prestations: p.E.etat.db.prestations, nets: p.E.etat.db.prestations_nets || [] };
+  const retour = appliquer(monde, inverse(carte.donnees.changements));
+  assert.equal(retour.erreur, undefined, `${ou} : l'annulation est refusée (${retour.erreur})`);
+  const { reglages, champs, prestations } = retour.monde;
+  // Les mêmes écritures que « Annuler » à l'écran, pour que le cas suivant parte propre.
+  for (const x of retour.faits.filter((y) => y.cible.t === "champ")) {
+    const d = champs.find((y) => y.objet === x.cible.objet && y.cle === x.cible.cle);
+    await p.E.etat.store.enregistrerChamp({ id: d.id, masque_le: d.masque_le, sur_documents: d.sur_documents, libelle: d.libelle, choix: d.choix, obligatoire: d.obligatoire });
+  }
+  await p.E.enregistrerReglages(reglages);
+  for (const x of retour.faits.filter((y) => ["tarif_genre", "saison"].includes(y.cible.t))) await p.E.modifier("prestations", x.cible.id, { details: prestations.find((y) => y.id === x.cible.id).details });
+  const apres = await lireReglage(p);
+  for (const cle of Object.keys(e.reglages)) assert.deepEqual(apres[cle], avant[cle], `${ou}, après annulation : ${cle}`);
+}
+
 // Rejoue un cas avec les entrées d'outil enregistrées.
 export async function rejouer(c) {
   assert.deepEqual(defautsDuCas(c), [], c.fichier);
@@ -169,6 +231,10 @@ export async function rejouer(c) {
       continue;
     }
     assert.ok(rep.carte, `${ou} : pas de carte (${JSON.stringify(rep.contenu)})`);
+    if (e.reglages) {
+      await rejouerReglage(p, c, rep.carte, e, `${ou}`, i);
+      continue;
+    }
     if (e.carte) comparerCarte(p, rep.carte, e.carte, ou);
     const carte = { id: `rejeu-${c.id}-${i}`, ...rep.carte, statut: "proposee" };
     const ecrites = await validerCarte(p, carte);

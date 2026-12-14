@@ -1,7 +1,7 @@
 // Réservations auprès des partenaires : liste, formulaire, section d'un dossier, messages.
 import { coordonnees } from "../variables-agence-calc.mjs";
 import { messageRefus } from "../refus-paiement.mjs";
-import { etat, dossiersAnnules, netPrestation, peut, inserer, modifier, modifierProtege, supprimer, naviguer, nomClient, nomPartenaire, partenaireDe, privePartenaire, netReservation, enregistrerLie, avecNetsGroupes, chargerDossier, chargerDocumentsDe, dossierCharge, reglages, entiteActive, modeExcursions, modeTaxi } from "../etat.mjs";
+import { etat, dossiersAnnules, netPrestation, peut, inserer, modifier, modifierProtege, supprimer, naviguer, nomClient, nomPartenaire, partenaireDe, privePartenaire, netReservation, enregistrerLie, avecNetsGroupes, chargerDossier, chargerDocumentsDe, dossierCharge, reglages, reglagesDe, entitesAccessibles, entiteActive, modeExcursions, modeTaxi } from "../etat.mjs";
 import { reservationsVides } from "../libelles-modele.mjs";
 import { blocZonesPickup } from "./pickup-zones.mjs";
 import { blocChampsPropres, definitionsConnues, chargerChamps } from "./champs.mjs";
@@ -797,6 +797,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   const notes = h("textarea", { id: "r-notes", rows: 2 });
   // Genre de service de l'agence : il suit le tarif choisi, sauf choix fait à la main, et dit quels champs demander.
   const genres = genresService(reglages());
+  const rattaches = genresRattaches(genres);
   const genreInitial = genreDeService(genres, r, prestationActuelle);
   const selGenre = h("select", { id: "r-genre" }, h("option", { value: "" }, tr("Aucun genre particulier")), genresProposes(genres).map((g) => h("option", { value: g.cle }, g.nom)));
   selGenre.value = genreInitial ? genreInitial.cle : "";
@@ -804,7 +805,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   const duTarifChoisi = () => genreDeService(genres, null, etat.db.prestations.find((x) => x.id === (tarif.value.startsWith("p:") ? tarif.value.slice(2) : null)));
   let genreTouche = !!((r.details || {}).genre) && (r.details || {}).genre !== (((prestationActuelle || {}).details) || {}).genre;
   // Champs de l'agence (migration 187) : avant les notes internes, seulement si l'organisation en a.
-  const propresR = blocChampsPropres("reservation", r, { ancre: notes, visible: (d, v) => champVisible(d, genres, genreChoisi(), v), requis: (d) => champRequis(d, genreChoisi()) });
+  const propresR = blocChampsPropres("reservation", r, { ancre: notes, visible: (d, v) => champVisible(d, rattaches, genreChoisi(), v), requis: (d) => champRequis(d, genreChoisi()) });
   selGenre.addEventListener("change", () => ((genreTouche = true), propresR.actualiser()));
   const suivreTarif = () => {
     if (genreTouche) return;
@@ -1003,7 +1004,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
         }
         if (defsGenre) {
           const fr = langueClient(reglages()) !== "en";
-          const texte = texteChampsVoucher(actives(defsGenre, "reservation"), genres, genreChoisi(), valeurs.champs || r.champs || {}, (d, v) => texteValeur(d, v, { oui: fr ? "Oui" : "Yes", non: fr ? "Non" : "No", date: formatDate }));
+          const texte = texteChampsVoucher(actives(defsGenre, "reservation"), rattaches, genreChoisi(), valeurs.champs || r.champs || {}, (d, v) => texteValeur(d, v, { oui: fr ? "Oui" : "Yes", non: fr ? "Non" : "No", date: formatDate }));
           if (texte) detailsGenre.champs_voucher = texte;
           else delete detailsGenre.champs_voucher;
         }
@@ -1163,12 +1164,16 @@ export async function creerReservations(doc, { silencieux = false, personnesDuDo
 
 
 // Ajouter des services à un dossier existant : les lignes vont dans la facture (créée si besoin), puis chacune a sa réservation.
+// Les champs de l'agence sont communs à toutes ses entreprises, les genres non : un champ coché dans le genre d'UNE entreprise (« Taille des
+// palmes » pour la plongée) n'est pas demandé à toutes les réservations des autres.
+const genresRattaches = (genres) => [...genres, ...entitesAccessibles().filter((e) => e.id !== etat.entiteId).flatMap((e) => genresService(reglagesDe(e.id)))];
+
 // Les informations de genre encore vides d'un service (champs obligatoires de l'agence), ou [].
 export async function manquantsDuService(r) {
   const genres = genresService(reglages());
   const defs = await chargerChamps();
   const genre = genreDeService(genres, r, etat.db.prestations.find((x) => x.id === r.prestation_id));
-  return manquantsDuGenre(actives(defs, "reservation"), genres, genre, r.champs || {});
+  return manquantsDuGenre(actives(defs, "reservation"), genresRattaches(genres), genre, r.champs || {});
 }
 
 // Après un ajout : la fiche de chaque service neuf à qui il manque une information de son genre s'ouvre, l'une après l'autre.

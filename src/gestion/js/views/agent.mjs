@@ -244,6 +244,13 @@ const ETAPES = {
   proposer_course: N_("Je prépare la course"),
   proposer_import_brochure: N_("Je prépare l'import de la brochure"),
   lire_reglages: N_("Je lis les réglages"),
+  lire_outil: N_("Je regarde comment l'outil est réglé"),
+  proposer_type_partenaire: N_("Je prépare le réglage"),
+  proposer_genre_service: N_("Je prépare le réglage"),
+  proposer_champ: N_("Je prépare le réglage"),
+  proposer_voucher: N_("Je prépare le voucher"),
+  proposer_automatisme: N_("Je prépare l'automatisme"),
+  proposer_saison: N_("Je prépare la période de prix"),
   proposer_reglage: N_("Je prépare le réglage"),
   proposer_amelioration: N_("Je prépare la demande d'amélioration"),
   chercher_conversations: N_("Je cherche dans WhatsApp"),
@@ -285,6 +292,9 @@ const GENRES_GROUPES = ["annulation", "meteo", "rappels"];
 // Les cartes qui réparent après validation (lot D), chargées à la demande (views/agent-corrections.mjs).
 const GENRES_CORRECTION = ["correction", "rattachement", "fusion_clients"];
 const chargerGroupes = () => groupesEcran || import("./agent-cartes-groupes.mjs").then((x) => (groupesEcran = x));
+// Les cartes qui règlent l'outil, et « Annuler » sous toute carte de réglage (views/agent-cartes-outil.mjs), chargées à la demande.
+let outilEcran = null;
+const chargerOutil = () => outilEcran || import("./agent-cartes-outil.mjs").then((x) => x.preparer().then(() => (outilEcran = x)));
 // Cartes qui ont déjà enregistré quelque chose (relecture de la PR 337) : notées dès la création, dans l'écran et dans l'onglet
 // (sessionStorage), avant même que la base les dise validées. Un nouveau tap ne refait jamais rien : il ne fait que noter la carte validée.
 const cartesFaites = new Set();
@@ -986,7 +996,7 @@ export async function vueAgent(idOuvert = "") {
       const c = it.carte;
       const r = c.statut === "validee" ? resultats.get(c.id) || dossiersDeLaCarte(c, { conv, dossiers: etat.brut.dossiers || [], cartes: fil.cartes }) : null;
       const m = motifs.get(c.id);
-      return [GENRES_CORRECTION.includes(c.genre) ? `${JSON.stringify(c.resultat || null)}${!!correctionsEcran}` : c.genre === "argent" ? `${JSON.stringify(c.resultat || null)}${!!moduleArgent}${remplacee(c)}` : GENRES_GROUPES.includes(c.genre) ? `${JSON.stringify(c.resultat || null)}${!!groupesEcran}` : "", signatureCarte(c), c.genre === "dossier" && c.statut === "proposee" ? `${marqueFil()}${dossierDepasse(c)}` : "", c.genre === "amelioration" ? JSON.stringify((ameliorations || []).find((a) => a.carte_id === c.id) || null) : "", r && r.dossier ? r.dossier.id : "", m ? `${m.motif}:${m.entreprise ? m.entreprise.id : ""}` : "", enValidation.has(c.id) ? "1" : ""].join("|");
+      return [GENRES_CORRECTION.includes(c.genre) ? `${JSON.stringify(c.resultat || null)}${!!correctionsEcran}` : c.genre === "argent" ? `${JSON.stringify(c.resultat || null)}${!!moduleArgent}${remplacee(c)}` : GENRES_GROUPES.includes(c.genre) ? `${JSON.stringify(c.resultat || null)}${!!groupesEcran}` : c.genre === "reglage" ? `${!!outilEcran}${outilEcran ? outilEcran.signatureOutil(c) : ""}` : "", signatureCarte(c), c.genre === "dossier" && c.statut === "proposee" ? `${marqueFil()}${dossierDepasse(c)}` : "", c.genre === "amelioration" ? JSON.stringify((ameliorations || []).find((a) => a.carte_id === c.id) || null) : "", r && r.dossier ? r.dossier.id : "", m ? `${m.motif}:${m.entreprise ? m.entreprise.id : ""}` : "", enValidation.has(c.id) ? "1" : ""].join("|");
     }
     if (it.genre === "personne") return [i === 0 && conv && conv.whatsapp_conversation_id ? `wa:${conv ? titreDe(conv) : ""}` : "", it.auteur || "", nomWaLiee()].join("|");
     if (it.genre === "pieces") return it.auteur || "";
@@ -2048,10 +2058,29 @@ const remarquesCarte = (s) => {
     } else if (c.genre === "temps") {
       corps.push(h("p", { class: "agent-modif" }, h("strong", null, d.de), " ", icone("inverser", 16), " ", h("strong", null, d.vers), " ", h("span", null, texteDuree(d.duree_min))), h("p", { class: "aide" }, [d.ferry ? tr("ferry") : "", d.marge_min ? tr("marge {m} min", { m: d.marge_min }) : "", d.source].filter(Boolean).join(", ")));
       action = { libelle: tr("Ajouter à la table"), faire: () => valider(c) };
+    } else if (c.genre === "reglage" && d.sujet === "outil") {
+      // Types, genres, champs, vouchers, automatismes, périodes de prix : ce qui change, puis « Appliquer » (avec la prise de la carte).
+      if (outilEcran) {
+        const p = outilEcran.carteOutil(c, { textesSaisis, valider: () => valider(c) });
+        corps.push(...p.corps);
+        action = p.action;
+      } else {
+        corps.push(h("p", { class: "aide", role: "status" }, tr("Préparation de la carte…")));
+        chargerOutil().then(() => redessiner(c)).catch((err) => console.error("agent : réglage", err));
+      }
     } else if (c.genre === "reglage") {
       const long = String(d.valeur || "").length > 60 || String(d.avant || "").length > 60;
       corps.push(h("p", null, h("strong", null, d.nom)));
-      if (long) corps.push(d.avant ? h("details", { class: "agent-avant" }, h("summary", null, tr("Texte actuel")), h("p", { class: "agent-texte-long" }, d.avant)) : null, h("p", { class: "agent-texte-long" }, d.valeur));
+      // Le texte d'un message ou d'une voix est un brouillon : elle le retouche sur la carte avant d'appliquer.
+      const brouillon = c.statut === "proposee" && ((d.sujet === "message" && d.champ !== "titre") || (d.sujet === "voix" && d.champ !== "lieu"));
+      const valeurLongue = () => {
+        if (!brouillon) return h("p", { class: "agent-texte-long" }, d.valeur);
+        const z = h("textarea", { class: "agent-reponse", rows: 7, maxlength: 4000, "aria-label": tr("Le texte proposé, à relire") });
+        z.value = textesSaisis.has(`${c.id}:valeur`) ? textesSaisis.get(`${c.id}:valeur`) : d.valeur || "";
+        z.addEventListener("input", () => textesSaisis.set(`${c.id}:valeur`, z.value));
+        return z;
+      };
+      if (long || brouillon) corps.push(d.avant ? h("details", { class: "agent-avant" }, h("summary", null, tr("Texte actuel")), h("p", { class: "agent-texte-long" }, d.avant)) : null, valeurLongue());
       else corps.push(h("p", { class: "agent-modif" }, h("del", null, d.avant || (d.sujet === "voix" && d.champ !== "lieu" ? tr("voix par défaut") : tr("vide"))), " ", icone("fleche", 16), " ", h("ins", null, d.valeur)));
       if (d.raison) corps.push(h("p", { class: "aide" }, d.raison));
       const permis = d.sujet === "catalogue" ? peut("catalogue.ecrire") : peut("reglages.ecrire");
@@ -2114,14 +2143,15 @@ const remarquesCarte = (s) => {
       action = b.action;
     }
     const avertissements = avertissementsDe(c);
-    const avert = avertissements.length && c.genre !== "amelioration" ? h("ul", { class: "assistant-avertissements" }, avertissements.map((a) => h("li", null, texteAvertissement(a)))) : null;
+    const avert = avertissements.length && c.genre !== "amelioration" && d.sujet !== "outil" ? h("ul", { class: "assistant-avertissements" }, avertissements.map((a) => h("li", null, texteAvertissement(a)))) : null;
     const libelles = { dossier: estCourse(c) ? N_("Course") : N_("Nouveau dossier"), reservation: N_("Service à ajouter"), modification: N_("Modification"), reponse: c.genre === "reponse" && d.destinataire === "apporteur" ? N_("Réponse à l'apporteur") : N_("Réponse au client"), temps: N_("Temps de trajet"), reglage: N_("Réglage"), amelioration: N_("Amélioration de l'outil"), brochure: N_("Brochure à importer"), argent: c.genre === "argent" && moduleArgent ? moduleArgent.genreArgent(c) : N_("Argent"), annulation: N_("Annulation"), meteo: N_("Avis de météo"), rappels: N_("Rappels de demain"), correction: N_("Correction"), rattachement: N_("Rattachement"), fusion_clients: N_("Fusion de deux fiches"), procedure: N_("Procédure") };
     // Une demande envoyée montre son suivi (envoyée, PR prête, en ligne, refusée).
     const suivi = c.genre === "amelioration" && c.statut === "validee" ? (ameliorations || []).find((a) => a.carte_id === c.id) : null;
     const decidee = c.statut !== "proposee";
     const motif = motifs.get(c.id);
     // Une carte d'argent dit déjà son geste au-dessus : son titre est la personne.
-    const titreCarte = c.genre === "argent" ? d.partenaire || d.client || "" : GENRES_GROUPES.includes(c.genre) ? "" : c.titre;
+    // Une carte de réglage de l'outil dit son sujet en première ligne : pas de second titre.
+    const titreCarte = c.genre === "argent" ? d.partenaire || d.client || "" : GENRES_GROUPES.includes(c.genre) || d.sujet === "outil" ? "" : c.titre;
     return h(
       "article",
       { class: `agent-carte ${c.statut}`, "data-carte": c.id },
@@ -2129,14 +2159,14 @@ const remarquesCarte = (s) => {
       ...corps,
       avert,
       decidee
-        ? h("div", { class: "agent-carte-fin" }, h("p", { class: "agent-carte-sort" }, icone(c.statut === "validee" ? "coche" : "fermer", 16), suivi ? tr(STATUTS_AMELIORATION[suivi.statut] || N_("Envoyée, en préparation")) : c.statut === "validee" ? (c.genre === "amelioration" ? tr("Envoyée") : c.genre === "reglage" ? tr("Appliqué") : c.genre === "argent" ? (c.resultat && c.resultat.defait_le ? tr("Annulée") : tr("Enregistrée")) : c.genre === "annulation" ? (c.resultat && c.resultat.defait_le ? tr("Défaite") : tr("Enregistrée")) : c.genre === "meteo" ? tr("Fait") : c.genre === "rappels" ? tr("Ouvert") : c.genre === "procedure" ? tr("Enregistrée") : GENRES_CORRECTION.includes(c.genre) ? (c.resultat && c.resultat.defait_le ? tr("Annulée") : tr("Corrigé")) : tr("Validée")) : tr("Écartée"), decidePar(c)), c.statut === "validee" ? suite(c) : null)
+        ? h("div", { class: "agent-carte-fin" }, h("p", { class: "agent-carte-sort" }, icone(c.statut === "validee" ? "coche" : "fermer", 16), suivi ? tr(STATUTS_AMELIORATION[suivi.statut] || N_("Envoyée, en préparation")) : c.statut === "validee" ? (c.genre === "amelioration" ? tr("Envoyée") : c.genre === "reglage" ? (outilEcran && outilEcran.etatDeLaCarte(c) === "annulee" ? tr("Annulé") : tr("Appliqué")) : c.genre === "argent" ? (c.resultat && c.resultat.defait_le ? tr("Annulée") : tr("Enregistrée")) : c.genre === "annulation" ? (c.resultat && c.resultat.defait_le ? tr("Défaite") : tr("Enregistrée")) : c.genre === "meteo" ? tr("Fait") : c.genre === "rappels" ? tr("Ouvert") : c.genre === "procedure" ? tr("Enregistrée") : GENRES_CORRECTION.includes(c.genre) ? (c.resultat && c.resultat.defait_le ? tr("Annulée") : tr("Corrigé")) : tr("Validée")) : tr("Écartée"), decidePar(c)), c.statut === "validee" ? suite(c) : null)
         : h(
             "div",
             { class: "actions gauche" },
             motif ? h("p", { class: "erreur-form pleine-largeur", role: "alert" }, motif.motif) : null,
             motif && motif.entreprise ? h("button", { class: "principal", type: "button", onclick: () => passerA(motif.entreprise, d.course ? d.course.texte : "") }, tr("Passer à {nom}", { nom: motif.entreprise.nom })) : null,
             action && action.bloque ? h("p", { class: "aide pleine-largeur" }, action.motifBloque || tr("Remplissez le pickup ou le drop-off ci-dessus pour valider.")) : null,
-            action ? lierBouton(h("button", { class: motif && motif.entreprise ? "secondaire" : "principal", type: "button", disabled: !!action.bloque || enValidation.has(c.id), "aria-busy": enValidation.has(c.id) ? "true" : null, onclick: (e) => agir(e.currentTarget, action) }, enValidation.has(c.id) ? (["argent", "annulation", ...GENRES_CORRECTION].includes(c.genre) ? tr("Enregistrement…") : GENRES_GROUPES.includes(c.genre) ? tr("Un instant…") : tr("Création…")) : action.libelle), action) : null,
+            action ? lierBouton(h("button", { class: motif && motif.entreprise ? "secondaire" : "principal", type: "button", disabled: !!action.bloque || enValidation.has(c.id), "aria-busy": enValidation.has(c.id) ? "true" : null, onclick: (e) => agir(e.currentTarget, action) }, enValidation.has(c.id) ? (["argent", "annulation", "reglage", ...GENRES_CORRECTION].includes(c.genre) ? tr("Enregistrement…") : GENRES_GROUPES.includes(c.genre) ? tr("Un instant…") : tr("Création…")) : action.libelle), action) : null,
             action && action.puis ? h("button", { class: "secondaire", type: "button", disabled: enValidation.has(c.id), onclick: () => !enValidation.has(c.id) && action.puis.faire() }, action.puis.libelle) : null,
             h("button", { class: "secondaire", type: "button", disabled: enValidation.has(c.id), onclick: () => !enValidation.has(c.id) && ecarter(c) }, tr("Écarter"))
           )
@@ -2178,6 +2208,11 @@ const remarquesCarte = (s) => {
   // Ce qu'il faut pour défaire est gardé dès que la carte est validée (migration 271) ; le retour en arrière lui-même se charge à la demande.
   const noterDefaire = async (c, r) => (["modification", "dossier"].includes(c.genre) ? (await chargerGroupes()).noterDefaire(c, r, ctxGroupes()) : undefined);
   function suiteHabituelle(c) {
+    if (c.genre === "reglage") {
+      if (outilEcran) return outilEcran.suiteOutil(c, { redessiner });
+      chargerOutil().then(() => redessiner(c)).catch((err) => console.error("agent : réglage", err));
+      return null;
+    }
     if (c.genre === "procedure") return estAdmin() ? h("p", { class: "agent-suite-liens" }, h("a", { href: "#/procedures" }, tr("Voir les procédures"))) : null;
     if (c.genre === "argent") return moduleArgent ? moduleArgent.suiteArgent(c, { defaire: (bouton) => agir(bouton, { faire: () => defaireCarte(c) }) }) : null;
     if (GENRES_CORRECTION.includes(c.genre)) return correctionsEcran ? correctionsEcran.suiteCorrection(c, ctxCorrections()) : null;
@@ -2529,6 +2564,7 @@ const remarquesCarte = (s) => {
       // La correction et la carte s'écrivent ensemble dans la base (migrations 301 et 302) ; jamais par « Tout valider ».
       else if (GENRES_CORRECTION.includes(c.genre)) r = !seule ? { ok: false, motif: tr("Cette carte se valide une par une, sur elle-même.") } : await (await chargerCorrections()).ecrireCorrection(c, ctxCorrections());
       else if (c.genre === "procedure") r = await enregistrerProcedure(c, textesSaisis);
+      else if (c.genre === "reglage") r = await (await chargerOutil()).appliquerOutil(c, textesSaisis);
       else if (c.genre === "argent") {
         // L'argent et la carte s'écrivent ensemble dans la base (agent_argent, migration 263) ; jamais par « Tout valider » (VALIDABLES).
         r = !seule || remplacee(c) ? { ok: false, motif: tr("Cette carte se valide une par une, sur elle-même.") } : await (moduleArgent || (moduleArgent = await import("./agent-argent.mjs"))).ecrireArgent(c);
@@ -2578,7 +2614,7 @@ const remarquesCarte = (s) => {
       if (seule) toast((r && r.motif) || tr("Rien n'a été enregistré."), true);
       return false;
     }
-    if (c.genre === "argent" || c.genre === "procedure" || GENRES_GROUPES.includes(c.genre) || GENRES_CORRECTION.includes(c.genre)) await marquerValidee(c);
+    if (["argent", "procedure", "reglage"].includes(c.genre) || GENRES_GROUPES.includes(c.genre) || GENRES_CORRECTION.includes(c.genre)) await marquerValidee(c);
     else await noterReussite(c, r);
     return true;
   }
@@ -2812,17 +2848,22 @@ const remarquesCarte = (s) => {
   }
   // Carte « reglage » : appliquée par les écritures habituelles de l'outil (réglages de l'entreprise, fiche du tarif), sous les droits RLS.
   async function appliquerReglage(c) {
-    const d = c.donnees || {};
+    const retouche = textesSaisis.has(`${c.id}:valeur`) ? textesSaisis.get(`${c.id}:valeur`).trim() : null;
+    if (retouche === "") return void toast(tr("Un texte est vide : écrivez-le ou écartez la carte."), true);
+    const d = retouche === null ? c.donnees || {} : { ...c.donnees, valeur: retouche };
     try {
+      const module = await chargerOutil();
       if (d.sujet === "catalogue") {
         const p = (etat.db.prestations || []).find((x) => x.id === d.cible_id);
         const r = prestationModifiee(p, d);
         if (!r.ok) return toast(r.erreur === "change" ? tr("Ce tarif a changé depuis la proposition : demandez à l'assistant de la refaire.") : tr("Ce changement ne peut pas s'appliquer."), true);
         await modifier("prestations", p.id, r.patch);
       } else {
-        const r = reglageApplique(reglages(), d);
+        const nouvelId = module.idMessage(c);
+        const r = reglageApplique(reglages(), d, { nouvelId });
         if (!r.ok) return toast(r.erreur === "change" ? tr("Ce réglage a changé depuis la proposition : demandez à l'assistant de la refaire.") : tr("Ce changement ne peut pas s'appliquer."), true);
-        await enregistrerReglages(r.valeur);
+        // Ce qui est vraiment écrit (texte retouché compris) part au journal, pour « Annuler ».
+        await enregistrerReglages(module.noterJournal(r.valeur, { carte: c.id, le: new Date().toISOString(), changements: module.changementsAnciens(d, { nouvelId }) }));
       }
       toast(tr("Changement appliqué."));
       await decider(c, "validee");

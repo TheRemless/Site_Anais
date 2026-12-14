@@ -4800,3 +4800,6 @@ for (const [k, v] of Object.entries(EN_DOCS_CORRECTIONS)) if (!(k in EN)) EN[k] 
 // Corriger ses erreurs (déplacer, fusionner, corbeille, modifier plusieurs tarifs) : traductions à part, sans remplacer une clé déjà là.
 import { EN_ERREURS } from "./i18n-en-erreurs.mjs";
 for (const [k, v] of Object.entries(EN_ERREURS)) if (!(k in EN)) EN[k] = v;
+// Régler l'outil en parlant à l'Assistant : traductions à part, sans remplacer une clé déjà là.
+import { EN_ASSISTANT_REGLAGES } from "./i18n-en-assistant-reglages.mjs";
+for (const [k, v] of Object.entries(EN_ASSISTANT_REGLAGES)) if (!(k in EN)) EN[k] = v;

@@ -2203,6 +2203,39 @@ export function creer() {
         surEvenement({ t: "fin", statut: "ok", cout_usd: 0, modele: "demo" });
         return { ok: true };
       }
+      // « Demande la taille des palmes pour la plongée », « ajoute un type de partenaire Spa »… (agent-outil-demo.mjs) : la même carte de
+      // réglage que la vraie version, avec ses contrôles ; rien n'est écrit avant « Appliquer ».
+      if (!wc && !conv.whatsapp_conversation_id) {
+        const { repondreOutilDemo } = await import("./agent-demo.mjs");
+        const regle = repondreOutilDemo(texte, {
+          entiteId: e,
+          reglages: (data.reglages || {})[e] || {},
+          champs: (data.champs_definitions || []).filter((d) => d.organisation_id === (data.entites.find((x) => x.id === e) || {}).organisation_id),
+          prestations: data.prestations.filter((p) => p.entite_id === e),
+          nets: data.prestations_nets || [],
+          partenaires: data.partenaires.filter((p) => p.entite_id === e),
+          permissions: perms,
+          superAdmin: !!utilisateur.super_admin,
+          publieSite: (data.entites.find((x) => x.id === e) || {}).publie_site,
+          aujourdhui: aujourdhui(),
+        });
+        if (regle) {
+          if (regle.outil) surEvenement({ t: "etape", outil: regle.outil });
+          await new Promise((ok) => setTimeout(ok, 300));
+          surEvenement({ t: "texte", delta: regle.phrase });
+          message("assistant", [{ type: "text", text: regle.phrase }]);
+          if (regle.carte) {
+            const carte = { id: uid(), conversation_id: conv.id, statut: "proposee", cree_le: maintenant(), decide_le: null, ...regle.carte };
+            data.agent_cartes.push(carte);
+            surEvenement({ t: "carte", carte: structuredClone(carte) });
+          }
+          conv.apercu = regle.phrase.slice(0, 200);
+          conv.maj_le = maintenant();
+          sauve();
+          surEvenement({ t: "fin", statut: "ok", cout_usd: 0, modele: "demo" });
+          return { ok: true };
+        }
+      }
       // « Ajoute la procédure : … » (migration 310) : la carte proposer_procedure sur les données de la démo ; rien n'est écrit avant le clic.
       const demandeProc = !wc && procedureDemandee(texte);
       if (demandeProc) {

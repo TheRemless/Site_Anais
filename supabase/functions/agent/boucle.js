@@ -1,7 +1,7 @@
 // Agent de Gestion : la boucle d'outils d'un échange (un message de la personne). Sans dépendance : le client Anthropic, la base et
 // l'écran sont passés en paramètres. Le même code sert à la fonction Supabase (index.ts) et au jeu d'essai (scripts/eval-agent).
 import { DUREE_MAX_MS, TOURS_MAX, parametres, texteVisible } from "./prompt.js";
-import { executer, outilsDuContexte } from "./outils.js";
+import { executer, outilsDuContexte, peutRegler } from "./outils.js";
 import { peutLireDonnees } from "./lecture.js";
 import { blocProcedures } from "./procedures.js";
 import { OUTIL_AMELIORATION, outilsSelonEditrice } from "./editrice.js";
@@ -32,7 +32,7 @@ export async function tourner({ anthropic, modele, systeme, appris = "", context
     return { statut: "arret", dernierTexte };
   };
   // « Lire avant d'agir » et les titres des procédures (lot C, procedures.js), ajoutés aux consignes quand la fonction a posé ces outils.
-  const consignesLot = blocProcedures(ctx, { lecture: peutLireDonnees(ctx) });
+  const consignesLot = blocProcedures(ctx, { lecture: peutLireDonnees(ctx) }) + (peutRegler(ctx) ? ctx.regler.consignes || "" : "");
   try {
     for (let tour = 0; tour < TOURS_MAX; tour++) {
       const fin = await arrete();
