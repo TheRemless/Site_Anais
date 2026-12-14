@@ -2,6 +2,7 @@
 import { etat, peut, naviguer, nomPartenaire, partenaireDe, modeTaxi, reglages, netPrestation } from "../etat.mjs";
 import { h } from "../ui.mjs";
 import { FAMILLES, nomFamille, familleInitiale, libelleUnite, marge } from "../partenaires-calc.mjs";
+import { TRANCHE, boutonPlus } from "./plus.mjs";
 import { listeFiltrable } from "./liste-filtrable.mjs";
 import { ouvrirPrestation, voitNets, prix, detailPrestation } from "./partenaires.mjs";
 import { tr, pluriel, N_ } from "../i18n.mjs";
@@ -30,6 +31,7 @@ export function vueTarifs() {
   // L'adresse dit tous les filtres à la première ouverture : ce qu'une visite d'avant avait laissé (recherche, puce) ne s'y ajoute pas.
   let depart = { recherche: params.get("q") || "", puce: "", extras: { partenaire: params.get("partenaire") || "" } };
 
+  let limite = TRANCHE;
   function monter() {
     // L'adresse du départ (q, partenaire) ne compte qu'à la première ouverture : ensuite la liste garde ses choix d'une famille à l'autre.
     const lignes = etat.db.prestations
@@ -64,9 +66,19 @@ export function vueTarifs() {
 
   // Un seul tableau, groupé par « Partenaire · groupe » comme la maquette D (refonte fidèle, 07.12.2026) : la ligne ouvre la prestation
   // (Modifier) pour qui peut écrire ; sans ce droit, son détail se déplie sous le libellé. Une colonne triée défait les groupes : le partenaire passe sous le libellé.
-  function rendre(lignes, tri) {
+  function rendre(toutes, tri) {
+    // La première tranche seulement ; la recherche, le tri et le pied portent sur tous les tarifs.
+    const ordonnees = tri.actif() ? tri.trier(toutes) : toutes;
+    const lignes = ordonnees.slice(0, limite);
+    const avecSuite = (noeud) => {
+      const suite = boutonPlus(ordonnees.length - lignes.length, () => {
+        limite += TRANCHE;
+        noeud.parentNode.replaceWith(rendre(toutes, tri));
+      });
+      return h("div", { class: "lst-tranches" }, noeud, suite);
+    };
     const groupes = [];
-    if (tri.actif()) groupes.push({ cle: "", pid: "", groupe: "", lignes: tri.trier(lignes), plat: true });
+    if (tri.actif()) groupes.push({ cle: "", pid: "", groupe: "", lignes, plat: true });
     else
       for (const x of lignes) {
         const cle = `${x.partenaire_id || ""}|${x.groupe || nomFamille(x.famille)}`;
@@ -84,7 +96,7 @@ export function vueTarifs() {
     };
     const vente = (x) => (sansPrix(x) ? h("span", { class: "tag attention" }, tr("prix à saisir")) : chiffre(x.prix_vente));
     if (matchMedia("not all and (min-width: 900px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse)").matches) {
-      return h("ul", { class: "lst-liste lst-tarifs-liste" }, groupes.map((g) => [
+      return avecSuite(h("ul", { class: "lst-liste lst-tarifs-liste" }, groupes.map((g) => [
         g.plat ? null : h("li", { class: "l-groupe" }, ...titreGroupe(g)),
         g.lignes.map((x) => {
           const n = nets ? netPrestation(x) : null;
@@ -99,9 +111,9 @@ export function vueTarifs() {
           const detail = detailPrestation(x);
           return h("li", { class: x.actif === false ? "inactif" : null }, ecrit ? h("button", { type: "button", class: "lst-ligne lst-ligne-bouton", "aria-label": tr("Modifier « {libelle} »", { libelle: x.libelle }), onclick: () => ouvrir(x) }, ...contenu) : h("div", { class: "lst-ligne" }, ...contenu), detail ? h("div", { class: "lst-detail-tel" }, detail) : null);
         }),
-      ]));
+      ])));
     }
-    return h("div", { class: "lst-boite" }, h(
+    return avecSuite(h("div", { class: "lst-boite" }, h(
       "table",
       { class: "lst-table lst-tarifs" },
       h("thead", null, h("tr", null, tri.entete("libelle", tr("Prestation")), tri.entete("unite", tr("Unité"), "col-unite"), tri.entete("vente", devise ? tr("Vente {devise}", { devise }) : tr("Vente"), "montant col-vente"), nets ? tri.entete("net", tr("Net"), "montant col-net") : null, nets ? tri.entete("marge", tr("Marge"), "montant col-marge") : null)),
@@ -118,7 +130,7 @@ export function vueTarifs() {
           );
         })
       ))
-    ));
+    )));
   }
   monter();
   return h(

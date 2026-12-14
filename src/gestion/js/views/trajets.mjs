@@ -10,6 +10,7 @@ import { tr, pluriel, N_ } from "../i18n.mjs";
 import { lireArrivee, arriveeTexte } from "../brochure-calc.mjs";
 import { teteSection, ongletsPartenaires } from "./listes-commun.mjs";
 import { triColonnes } from "./tri-colonnes.mjs";
+import { TRANCHE, boutonPlus } from "./plus.mjs";
 import { minutesDeDuree } from "../liste-filtrable-calc.mjs";
 import { chargerFeuille } from "./liste-filtrable.mjs";
 
@@ -50,10 +51,14 @@ export function vueTrajets() {
   });
   const rafraichir = () => naviguer(location.hash);
 
+  let limite = TRANCHE;
+  let filtresVus = "";
   function dessiner() {
     const p = new URLSearchParams();
     for (const [k, v] of [["de", de.value], ["vers", vers.value], ["partenaire", cie.value], ["date", date.value], ["q", q.value], ["masques", masques.checked ? "1" : ""]]) if (v) p.set(k, v);
     history.replaceState(null, "", `#/trajets${p.toString() ? `?${p}` : ""}`);
+    // Un filtre changé repart de la première tranche.
+    if (filtresVus !== p.toString()) (limite = TRANCHE), (filtresVus = p.toString());
     const lignes = tri.trier(filtrerTrajets(etat.db.trajets, { de: de.value, vers: vers.value, partenaireId: cie.value, date: date.value, q: q.value, nomPartenaire, partenaires: etat.db.partenaires, avecInactifs: masques.checked }));
     const actifs = lignes.filter((t) => !masque(t));
     resume.replaceChildren();
@@ -82,7 +87,7 @@ export function vueTrajets() {
     corps.append(
       h("p", { class: "aide", "aria-live": "polite" }, pluriel(actifs.length, N_("{n} départ."), N_("{n} départs.")), lignes.length > actifs.length ? [" ", pluriel(lignes.length - actifs.length, N_("{n} masqué, en gris."), N_("{n} masqués, en gris."))] : null),
       tri.selecteur(),
-      cartes(lignes, (t) => {
+      cartes(lignes.slice(0, limite), (t) => {
         const n = netTrajet(t);
         return h(
           "div",
@@ -101,7 +106,7 @@ export function vueTrajets() {
         h(
           "tbody",
           null,
-          lignes.map((t) => {
+          lignes.slice(0, limite).map((t) => {
             const n = netTrajet(t);
             return h(
               "tr",
@@ -122,6 +127,8 @@ export function vueTrajets() {
         )
       ))
     );
+    const suite = boutonPlus(lignes.length - limite, () => ((limite += TRANCHE), dessiner()));
+    if (suite) corps.append(suite);
   }
   const inverser = h("button", { class: "bouton-icone secondaire", type: "button", "aria-label": tr("Inverser départ et arrivée"), title: tr("Inverser"), onclick: () => { const a = de.value; de.value = vers.value; vers.value = a; dessiner(); } }, icone("inverser"));
   dessiner();

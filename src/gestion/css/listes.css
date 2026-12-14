@@ -644,3 +644,5 @@ span.cf-voisin { opacity: 0.35; }
 .genres-champ .case, .genres-champ-options .case { margin: 0; }
 .genres-nouveau { margin: 0 0 8px; }
 .genres-nouveau > summary { min-height: var(--cible); display: flex; align-items: center; color: var(--teal-700); font-weight: 600; cursor: pointer; }
+.lst-fiche .groupe-tarifs [hidden], .lst-fiche .groupe-tarifs[hidden] { display: none; }
+.lst-fiche section > .lst-ch { max-width: 360px; margin: 0 0 8px; }

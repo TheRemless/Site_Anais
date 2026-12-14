@@ -77,3 +77,7 @@ Object.assign(EN_BRIQUES, {
   "Informations pour « {libelle} »": "Information for “{libelle}”",
   "Les réservations déjà enregistrées l'impriment après leur prochain enregistrement.": "Bookings already saved print it after their next save.",
 });
+Object.assign(EN_BRIQUES, {
+  "Nom, horaire, île": "Name, time, island",
+  "Rechercher un tarif": "Search a rate",
+});

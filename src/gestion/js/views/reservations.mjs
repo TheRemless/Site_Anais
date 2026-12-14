@@ -4,6 +4,7 @@ import { etat, dossiersAnnules, peut, inserer, modifier, modifierProtege, suppri
 import { reservationsVides } from "../libelles-modele.mjs";
 import { blocZonesPickup } from "./pickup-zones.mjs";
 import { blocChampsPropres, definitionsConnues, chargerChamps } from "./champs.mjs";
+import { TRANCHE, boutonPlus } from "./plus.mjs";
 import { actives, texteValeur } from "../champs-calc.mjs";
 import { genresService, genreDeService, champVisible, champRequis, manquantsDuGenre, texteChampsVoucher } from "../genres-service-calc.mjs";
 import { champsVoucher, champsCourts, champsLongs, ERREURS_TRAJET } from "./champs-voucher.mjs";
@@ -1142,6 +1143,8 @@ export function vueReservations() {
   // client n'a rien à faire dans une adresse. Arrivé par le menu, l'écran repart vide ; une autre entreprise ne la reprend pas.
   const memo = (history.state || {}).rechercheReservations;
   const filtre = { periode: params.get("periode") || "avenir", statut: params.get("statut") || "", partenaire: params.get("partenaire") || "", q: memo && memo.entite === etat.entiteId ? memo.q : "" };
+  // Journées dessinées : au retour d'une fiche, la liste est aussi longue qu'avant.
+  let limite = (memo && memo.entite === etat.entiteId && memo.limite) || TRANCHE;
   const barre = barreFiltres({
     recherche: { valeur: filtre.q, placeholder: tr("Client, prestation, hôtel, référence"), libelle: tr("Rechercher") },
     puces: { options: [{ valeur: "avenir", libelle: tr("À venir et sans date") }, { valeur: "passees", libelle: tr("Passées") }, { valeur: "toutes", libelle: tr("Toutes") }], valeur: filtre.periode, libelle: tr("Période") },
@@ -1151,6 +1154,7 @@ export function vueReservations() {
     ],
     onchange: (v) => {
       Object.assign(filtre, { periode: v.puces, statut: v.statut, partenaire: v.partenaire, q: v.recherche });
+      limite = TRANCHE;
       dessiner();
     },
   });
@@ -1160,7 +1164,7 @@ export function vueReservations() {
   function dessiner() {
     const p = new URLSearchParams();
     for (const [k, v] of [["periode", filtre.periode], ["statut", filtre.statut], ["partenaire", filtre.partenaire]]) if (v && !(k === "periode" && v === "avenir")) p.set(k, v);
-    history.replaceState({ ...(history.state || {}), rechercheReservations: { entite: etat.entiteId, q: filtre.q } }, "", `#/reservations${p.toString() ? `?${p}` : ""}`);
+    history.replaceState({ ...(history.state || {}), rechercheReservations: { entite: etat.entiteId, q: filtre.q, limite } }, "", `#/reservations${p.toString() ? `?${p}` : ""}`);
     const mots = sans(filtre.q).split(/\s+/).filter(Boolean);
     // Une réservation d'un dossier annulé s'affiche comme annulée, même si on ne l'a pas encore marquée.
     const annules = dossiersAnnules();
@@ -1174,13 +1178,20 @@ export function vueReservations() {
     corps.replaceChildren();
     if (!rs.length) return corps.append(vide(tr("Aucune réservation ne correspond"), etat.db.reservations.length ? tr("Changez la période, le statut ou le partenaire.") : tr(reservationsVides(reglages()).liste)));
     const jours = [...new Set(rs.map((r) => r.date_service || ""))];
+    const parJour = new Map(jours.map((j) => [j, []]));
+    for (const r of rs) parJour.get(r.date_service || "").push(r);
+    // Une journée ne se coupe jamais : on s'arrête à la première qui dépasse la tranche.
+    let dessinees = 0;
+    const vus = jours.filter((j) => dessinees < limite && ((dessinees += parJour.get(j).length), true));
     // Une seule lecture pour toute la liste : les listes de chaque jour attendent la même.
-    chargerDocumentsDe(rs).catch(() => {});
-    for (const jour of jours) {
-      const du = rs.filter((r) => (r.date_service || "") === jour);
+    chargerDocumentsDe(rs.slice(0, dessinees)).catch(() => {});
+    for (const jour of vus) {
+      const du = parJour.get(jour);
       const titre = jour === "" ? tr("Sans date") : jour === ajd ? tr("Aujourd'hui, {dateTexte}", { dateTexte: dateTexte(jour) }) : jour === ajouter(ajd, 1) ? tr("Demain, {dateTexte}", { dateTexte: dateTexte(jour) }) : dateTexte(jour);
       corps.append(h("section", { class: "jour" }, h("h2", { class: "jour-titre" }, titre, h("span", { class: "tag" }, du.length)), listeReservations(du, { apres: rafraichir, jourEnTitre: true })));
     }
+    const suite = boutonPlus(rs.length - dessinees, () => ((limite += TRANCHE), dessiner()));
+    if (suite) corps.append(suite);
   }
   dessiner();
   return h(

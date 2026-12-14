@@ -292,6 +292,20 @@ export function fichePartenaire(id) {
     const lignes = prestations.filter((x) => (x.groupe || nomFamille(x.famille)) === g);
     return h("div", { class: "groupe-tarifs" }, h("h3", null, g), tableauPrestations(lignes, { avecPartenaire: false, apres: rafraichir, ordonnable: ecrit }));
   });
+  // Au-delà d'une douzaine de tarifs, on en trouve un en tapant : les lignes qui ne répondent pas se cachent, leur groupe avec elles.
+  const chercheTarif = prestations.length > 12 ? champCherche({ id: "pf-tarif", placeholder: tr("Nom, horaire, île"), libelle: tr("Rechercher un tarif"), surSaisie: (v) => {
+    const simple = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const mots = simple(v).split(/\s+/).filter(Boolean);
+    for (const groupe of tarifs) {
+      let visibles = 0;
+      for (const ligne of groupe.querySelectorAll("ul.cartes > li, tbody > tr")) {
+        const texte = simple(`${groupe.querySelector("h3").textContent} ${ligne.textContent}`);
+        ligne.hidden = !mots.every((m) => texte.includes(m));
+        if (!ligne.hidden) visibles++;
+      }
+      groupe.hidden = !visibles;
+    }
+  } }) : null;
 
   return h(
     "div",
@@ -395,6 +409,7 @@ export function fichePartenaire(id) {
           ajouteTarif ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirPrestation({ partenaire_id: p.id }, rafraichir) }, tr("Nouvelle prestation")) : null
         ) : null
       ),
+      chercheTarif,
       prestations.length ? tarifs : h("p", { class: "vide-court" }, tr("Aucun tarif enregistré pour ce partenaire."))
     ),
     h(

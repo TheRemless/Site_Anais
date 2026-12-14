@@ -5,6 +5,7 @@ import { formatMontant, formatDate } from "../calc.mjs";
 import { pastille, vide, introuvable, voyageTexte } from "./commun.mjs";
 import { chargerListesCss } from "./listes-css.mjs";
 import { triColonnes } from "./tri-colonnes.mjs";
+import { TRANCHE, boutonPlus } from "./plus.mjs";
 import { teteSection, champCherche, filtresBoutons, jourRelatif, menuGestes } from "./listes-commun.mjs";
 import { poserOrigine } from "../fiche-origine.mjs";
 import { aRendre, infosLigne } from "../dossiers-liste-calc.mjs";
@@ -269,6 +270,8 @@ function chiffresClients() {
   return { parClient, prochaine, ajd };
 }
 const sommeTexte = (m) => [...m].map(([dev, v]) => formatMontant(v, dev)).join(" · ");
+// Combien de fiches sont dessinées, gardé d'une visite à l'autre : au retour d'une fiche, la liste est aussi longue qu'avant.
+const limiteClients = new Map();
 
 export function listeClients() {
   chargerListesCss();
@@ -300,7 +303,7 @@ export function listeClients() {
   const outils = h("div", { class: "lst-outils" });
   const filtresB = h("div", { class: "lst-filtres-zone" });
   const nouveau = !peut("clients.ecrire") ? null : () => h("button", { class: "secondaire petit lst-nouveau", type: "button", onclick: ouvrirNouveauClient }, mobile() ? tr("Nouveau") : tr("Nouveau client"));
-  const surSaisie = (v) => ((filtre.q = v), dessiner());
+  const surSaisie = (v) => ((filtre.q = v), limiteClients.delete(etat.entiteId), dessiner());
   const cherche = (id) => champCherche({ id, valeur: filtre.q, placeholder: modeExcursions() || modeTaxi() ? tr("Nom, téléphone, hôtel") : tr("Nom, téléphone, ville"), libelle: tr("Rechercher un client"), surSaisie });
   // Créé une fois : redessiner la liste à chaque lettre ne doit pas faire perdre le champ (et le clavier) au téléphone.
   const chercheTel = cherche("cli-recherche-tel");
@@ -340,25 +343,29 @@ export function listeClients() {
     const lignes = tri.trier(tous.filter((x) => garde(x) && clientCorrespond({ nom: x.nom, telephone: x.c.telephone, autres: [x.c.email, x.c.adresse, texteChampsPropres("client", x.c)] }, filtre.q)));
     const compte = (g) => tous.filter(g).length;
     const options = VUES.map(([k, l, g]) => ({ valeur: k, libelle: l, n: compte(g) }));
-    const choisir = (v) => ((filtre.vue = v), dessiner());
+    const choisir = (v) => ((filtre.vue = v), limiteClients.delete(etat.entiteId), dessiner());
     outils.replaceChildren(...[h("div", { class: "lst-rangee seul" }, chercheTel, nouveau ? nouveau() : h("span")), h("div", { class: "lst-boutons-tel" }, filtresBoutons({ libelle: tr("Filtrer"), principaux: options, valeur: filtre.vue, onchange: choisir })), h("div", { class: "lst-somme" }, ...totaux(lignes))]);
     filtresB.replaceChildren(filtresBoutons({ libelle: tr("Filtrer"), principaux: options, valeur: filtre.vue, onchange: choisir }));
     ordreClients = lignes.map((x) => x.c.id);
     if (!lignes.length) return corps.replaceChildren(h("div", { class: "lst-vide" }, h("p", null, etat.db.clients.length ? tr("Aucun client ne correspond") : tr("Aucun client")), h("p", { class: "aide" }, etat.db.clients.length ? tr("Essayez une autre recherche.") : tr("Les clients se créent avec leur premier dossier, ou avec le bouton ci-dessus."))));
+    // La première tranche seulement ; les totaux, l'ordre et la recherche portent toujours sur toutes les fiches.
+    const limite = limiteClients.get(etat.entiteId) || TRANCHE;
+    const vus = lignes.slice(0, limite);
+    const suite = () => boutonPlus(lignes.length - vus.length, () => (limiteClients.set(etat.entiteId, limite + TRANCHE), dessiner()));
     const reste = (x) => (voir && x.rendre.size ? h("strong", { class: "alerte" }, sommeTexte(x.rendre)) : voir && x.doit ? h("strong", { class: "du" }, sommeTexte(x.reste)) : null);
     const dossiersTexte = (x) => (x.n ? pluriel(x.n, N_("{n} dossier"), N_("{n} dossiers")) : tr("Aucun dossier"));
     if (mobile()) {
-      corps.replaceChildren(tri.selecteur({ partout: true }), h("ul", { class: "lst-liste" }, lignes.map((x) => h("li", null, h("a", { href: `#/client/${x.c.id}`, onclick: () => noterDepuisListe(x.c.id) },
+      corps.replaceChildren(tri.selecteur({ partout: true }), h("ul", { class: "lst-liste" }, vus.map((x) => h("li", null, h("a", { href: `#/client/${x.c.id}`, onclick: () => noterDepuisListe(x.c.id) },
         h("span", { class: "l1" }, h("strong", null, x.nom, etiquette(x.c)), reste(x)),
         x.c.telephone || x.hotel ? h("span", { class: "l2" }, [telephoneLisible(x.c.telephone), x.hotel].filter(Boolean).join(" · ")) : null,
         h("span", { class: "l3" }, h("span", null, dossiersTexte(x)), x.prochaine ? h("span", null, tr("Prochaine date · {date}", { date: quand(x) })) : null)
-      )))));
+      )))), ...[suite()].filter(Boolean));
       return;
     }
     corps.replaceChildren(
       h("div", { class: "lst-boite avec-pied" }, h("table", { class: "lst-table lst-clients" },
         h("thead", null, h("tr", null, tri.entete("nom", tr("Client")), tri.entete("tel", tr("Téléphone"), "col-tel"), tri.entete("n", tr("Dossiers"), "montant col-n"), tri.entete("prochaine", tr("Prochaine date"), "col-date"), voir ? tri.entete("reste", tr("Reste à payer"), "montant col-reste") : null)),
-        h("tbody", null, lignes.map((x) => h("tr", { class: "ligne", onclick: (e) => !e.target.closest("a, button") && (noterDepuisListe(x.c.id), naviguer(`#/client/${x.c.id}`)) },
+        h("tbody", null, vus.map((x) => h("tr", { class: "ligne", onclick: (e) => !e.target.closest("a, button") && (noterDepuisListe(x.c.id), naviguer(`#/client/${x.c.id}`)) },
           h("td", null, h("a", { class: "fort", href: `#/client/${x.c.id}`, onclick: () => noterDepuisListe(x.c.id) }, x.nom), etiquette(x.c), x.hotel ? h("small", null, x.hotel) : null),
           h("td", { class: "col-tel num" }, telephoneLisible(x.c.telephone) || h("span", { class: "doux" }, tr("Sans numéro"))),
           h("td", { class: "montant col-n" }, x.n ? String(x.n) : h("span", { class: "doux" }, tr("Aucun"))),
@@ -366,7 +373,8 @@ export function listeClients() {
           voir ? h("td", { class: "montant col-reste" }, reste(x)) : null
         )))
       )),
-      h("div", { class: "lst-pied", role: "status" }, ...totaux(lignes))
+      h("div", { class: "lst-pied", role: "status" }, ...totaux(lignes)),
+      ...[suite()].filter(Boolean)
     );
   }
   dessiner();
