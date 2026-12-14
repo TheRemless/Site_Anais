@@ -4803,3 +4803,4 @@ for (const [k, v] of Object.entries(EN_ERREURS)) if (!(k in EN)) EN[k] = v;
 // Régler l'outil en parlant à l'Assistant : traductions à part, sans remplacer une clé déjà là.
 import { EN_ASSISTANT_REGLAGES } from "./i18n-en-assistant-reglages.mjs";
 for (const [k, v] of Object.entries(EN_ASSISTANT_REGLAGES)) if (!(k in EN)) EN[k] = v;
+import { EN_PRIX_SITE } from "./i18n-en-prix-site.mjs"; for (const [k, v] of Object.entries(EN_PRIX_SITE)) if (!(k in EN)) EN[k] = v; // Prix du site (migration 330)
