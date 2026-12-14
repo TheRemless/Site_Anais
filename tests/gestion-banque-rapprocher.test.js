@@ -256,11 +256,11 @@ test("R409-10 : la démonstration suit les règles de la base (ligne ignorée, d
   assert.ok(dep.annule_le, "R407-02 : annuler le relevé annule la dépense créée par sa validation");
 });
 
-test("R409-04 : la case « Remplacer » dit le sort des dépenses créées depuis ce relevé, en français et en anglais", () => {
+test("Migration 360 : la case « Remplacer » dit que ce qui est fait est gardé, en français et en anglais", () => {
   const fs = require("node:fs");
   const lire = (f) => fs.readFileSync(require("node:path").resolve(__dirname, "..", f), "utf8");
-  assert.match(lire("src/gestion/js/views/banque.mjs"), /Remplacer le relevé déjà importé pour ce mois\. Les dépenses créées depuis ce relevé sont annulées, sauf celles qui ont une pièce ou une note/);
-  assert.match(lire("src/gestion/js/i18n-en-banque.mjs"), /except those with an attachment or a note: they are proposed again on the new line/);
+  assert.match(lire("src/gestion/js/views/banque.mjs"), /reimport\.valeurs\.reprise \? tr\("Remplacer le relevé déjà importé pour ce mois\. Les rapprochements, les lignes ignorées et les notes sont gardés[^\n]*: tr\("Remplacer le relevé déjà importé pour ce mois\. Les dépenses créées depuis ce relevé sont annulées/);
+  assert.match(lire("src/gestion/js/i18n-en-banque.mjs"), /Matches, ignored lines and notes are kept/);
 });
 
 test("R409-09 : une date AAAA-MM-JJ et un montant à groupes de trois chiffres restent intacts ; comptes et longs numéros masqués", async () => {

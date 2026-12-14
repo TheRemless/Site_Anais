@@ -413,3 +413,10 @@ button.banque-ligne-ouvrir:focus-visible { outline: none; }
 .rb-page .rb-numero { position: absolute; right: 60px; bottom: 20px; font-size: 10px; color: #444; }
 .banque .rb-a-expliquer { display: flex; flex-wrap: wrap; gap: var(--espace-2); align-items: center; }
 .banque .rb-a-expliquer button { min-height: 44px; }
+
+/* En discuter avec l'Assistant, et les comptes connus (14.12.2026). */
+.banque-discuter { padding: var(--espace-4); border-top: 1px solid var(--bord); }
+.banque-discuter .aide { margin: var(--espace-2) 0 0; }
+.banque-discuter button, .banque-connu button { min-height: 44px; }
+.banque-connu button { align-self: flex-start; }
+.banque-connus-cherche { width: 100%; margin: var(--espace-3) 0 var(--espace-4); }

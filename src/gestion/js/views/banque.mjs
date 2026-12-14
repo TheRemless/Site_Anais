@@ -6,8 +6,9 @@
 // Un mouvement classé « salaire » propose de créer la fiche de salaire (module Salaires) : lienSalaire() de banque-calc.mjs.
 // Sans « salaires.voir », une ligne de salaire arrive « masque » : le montant seul, aucun geste (la base les refuse, migration 213), et
 // l'import d'un relevé est fermé (la fonction « banque » le refuse).
-import { etat, naviguer, organisationActiveId, permissionsDe, appliquerLignes, reglagesDe, poserGarde, relireNets } from "../etat.mjs";
+import { etat, naviguer, passerDans, organisationActiveId, permissionsDe, appliquerLignes, reglagesDe, poserGarde, relireNets } from "../etat.mjs";
 import { contexteEntreprise } from "../contexte-entreprise.mjs";
+import { agentActif, CLE_BROUILLON } from "../agent-calc.mjs";
 import { NATURES, naturesDuSens, NOM_CIBLE, ETATS_JUSTIF, justificatif, comptesJustif, parJour } from "../banque-justif.mjs";
 import { MOTIFS_CORRECTION, luCorrection } from "../encaisser-calc.mjs";
 import { planCorrection, versement } from "../banque-correction.mjs";
@@ -27,6 +28,7 @@ import {
   STATUTS_MOUVEMENT, TYPES_PART, TITRES_CONTROLE, propositionsParMouvement, validesParMouvement, mouvementsFiltres, compteParStatut, lotsSurs,
   lienSalaire, lotsIaAffiches, restesFiches, lotsCompatibles, resteMouvement, blocageProposition, syntheseMois, csvMois, texteControle, moisDecale, DETAIL_SALAIRE, adresseBanque, datesLisibles, deviseCompteProposee,
 } from "../banque-calc.mjs";
+import { contrepartieConnue, nomConnu, GENRES_CONNUS } from "../banque-connus.mjs";
 import { attenduFiche, masquerNumeros, entitesOrganisation, fichesCandidates, paiementsCandidats, AVEC_FICHE, MANQUE_FICHE, refusLisible } from "../banque-fiches.mjs";
 
 const CSS = "css/banque.css";
@@ -368,7 +370,7 @@ export async function vueBanque({ integre = null } = {}) {
       ? h("select", { class: "banque-compte-choix", "aria-label": tr("Compte"), onchange: (e) => changerPage({ compteId: e.target.value }) }, ici.map((x) => h("option", { value: x.id, selected: x.id === ecran.compteId }, `${x.libelle || x.banque} …${String(x.numero).replace(/\D/g, "").slice(-4)}${integre ? ` ${x.devise}, ${nomEntite(x.entite_id)}` : ""}`)))
       : null;
     const sous = c ? [c.banque, c.libelle, `…${String(c.numero).replace(/\D/g, "").slice(-4)}`, c.devise, integre ? nomEntite(c.entite_id) : c.entite_id !== etat.entiteId ? tr("compte de {entreprise}", { entreprise: nomEntite(c.entite_id) }) : ""].filter(Boolean).join(" · ") : "";
-    if (integre) return h("div", { class: "entete banque-entete-integre" }, choixCompte || h("p", { class: "sous" }, sous), h("div", { class: "entete-actions" }, regle ? h("button", { type: "button", class: "secondaire", onclick: fenetreComptes }, tr("Comptes")) : null, c && importe ? h("button", { type: "button", class: "principal", onclick: fenetreImport }, icone("telecharger"), tr("Importer le relevé")) : null));
+    if (integre) return h("div", { class: "entete banque-entete-integre" }, choixCompte || h("p", { class: "sous" }, sous), h("div", { class: "entete-actions" }, regle ? h("button", { type: "button", class: "secondaire", onclick: fenetreComptes }, tr("Comptes")) : null, boutonConnus(), c && importe ? h("button", { type: "button", class: "principal", onclick: fenetreImport }, icone("telecharger"), tr("Importer le relevé")) : null));
     return h(
       "div",
       { class: "entete" },
@@ -381,6 +383,7 @@ export async function vueBanque({ integre = null } = {}) {
           h("span", { class: "banque-mois-nom", "aria-live": "polite" }, libelleMois(ecran.periode)),
           h("button", { type: "button", class: "bouton-icone banque-suivant", "aria-label": tr("Mois suivant"), disabled: ecran.periode >= moisAvant, onclick: () => changerMois(1) }, icone("retour"))) : null,
         regle ? h("button", { type: "button", class: "secondaire", onclick: fenetreComptes }, tr("Comptes")) : null,
+        boutonConnus(),
         c && importe ? h("button", { type: "button", class: "principal", onclick: fenetreImport }, icone("telecharger"), tr("Importer le relevé")) : null
       )
     );
@@ -599,7 +602,8 @@ export async function vueBanque({ integre = null } = {}) {
     const entree = m.montant > 0;
     const cp = m.contrepartie || {};
     const agit = ecrit && !m.masque;
-    const qui = m.masque ? tr("Salaire") : [cp.nom, cp.compte ? `${tr("compte")} …${String(cp.compte).slice(-4)}` : "", cp.frais ? tr("frais bancaires") : ""].filter(Boolean).join(" · ") || masquerNumeros(m.description);
+    const connue = connueDe(m);
+    const qui = m.masque ? tr("Salaire") : [cp.nom || (connue ? nomConnu(connue) : ""), cp.compte ? `${tr("compte")} …${String(cp.compte).slice(-4)}` : "", cp.frais ? tr("frais bancaires") : ""].filter(Boolean).join(" · ") || masquerNumeros(m.description);
     const parent = m.frais_de ? ecran.d.mouvements.find((x) => x.id === m.frais_de) : null;
     const p = propositions[0];
     const bloque = p ? blocage(p) : null;
@@ -791,6 +795,8 @@ export async function vueBanque({ integre = null } = {}) {
       // La feuille protège elle-même sa saisie (confirmation à la fermeture) : elle repart toujours de l'état du mouvement.
       panneaux.delete(id);
       feuille = h("div", { "data-signature": signature(m) }, contenuPanneau(m));
+      // Une explication commencée dans la feuille : « En discuter avec l'Assistant » la demande avant de partir.
+      for (const type of ["input", "change"]) feuille.addEventListener(type, (e) => e.isTrusted && e.target.closest(".banque-expliquer, .banque-phrase-form") && (e.currentTarget.dataset.sale = "1"));
       fermerFeuille = modal(titrePanneau(m), feuille, { large: true, ferme: () => ((fermerFeuille = null), (feuille = null), (ecran.ouvert = null)) });
       return;
     }
@@ -843,6 +849,7 @@ export async function vueBanque({ integre = null } = {}) {
       h("dl", { class: "banque-fiche-mvt" },
         h("div", null, h("dt", null, tr("Heure")), h("dd", null, m.heure || "—")),
         h("div", null, h("dt", null, tr("Contrepartie")), h("dd", null, m.masque ? tr("Salaire") : [cp.nom, cp.compte ? `${tr("compte")} …${String(cp.compte).slice(-4)}` : ""].filter(Boolean).join(" · ") || "—")),
+        connueDe(m) ? h("div", null, h("dt", null, tr("Compte connu")), h("dd", null, `${nomConnu(connueDe(m))} (${tr(GENRES_CONNUS[connueDe(m).genre] || connueDe(m).genre)})`)) : null,
         h("div", null, h("dt", null, tr("Libellé du relevé")), h("dd", null, m.masque ? tr(DETAIL_SALAIRE) : `${m.code} · ${masquerNumeros(m.description)}`)),
         h("div", null, h("dt", null, tr("État")), h("dd", null, etiquetteStatut(m)))),
       preparee ? expliquer : null,
@@ -851,9 +858,64 @@ export async function vueBanque({ integre = null } = {}) {
       valides.length ? section(tr("Ce qui l'explique"), blocValide(m, valides)) : null,
       m.statut === "ignore" ? section(tr("Ignoré"), h("p", { class: "banque-note" }, m.note || "—", agit ? h("button", { type: "button", class: "lien", onclick: () => agir(() => rpcReleve("banque_rouvrir", { p_mouvement: m.id }), tr("Mouvement rouvert")) }, tr("Rouvrir")) : null)) : null,
       preparee ? null : expliquer,
+      agit && ouvert && assistantIci() ? h("div", { class: "banque-discuter" }, h("button", { type: "button", class: "secondaire", onclick: () => discuter(m) }, icone("assistant", 18), tr("En discuter avec l'Assistant")), h("p", { class: "aide" }, tr("L'Assistant lit ce mouvement, cherche avec vous et prépare le classement. Vous validez ici."))) : null,
       m.masque || !capacite("justificatifs") ? null : section(tr("Justificatif"), blocJustif(m)),
       valides.length ? section(tr("Historique"), h("ul", { class: "banque-historique" }, valides.map((r) => h("li", null, h("time", null, r.decide_le ? formatDate(r.decide_le.slice(0, 10)) : ""), " ", tr("Validé : {nature} ({origine})", { nature: tr(NOM_CIBLE[r.cible] || r.cible), origine: { regle: tr("règle"), contrepartie: tr("compte connu"), ia: tr("proposition de l'IA"), personne: tr("saisie") }[r.origine] || r.origine }))))) : null);
   }
+
+  const connueDe = (m) => (m.masque ? null : contrepartieConnue(m, (ecran.d && ecran.d.contreparties) || []));
+  // L'Assistant de l'entreprise du compte, là où il est allumé et permis (les mêmes conditions que depuis WhatsApp).
+  const assistantIci = () => {
+    const id = entiteIci();
+    return !!id && agentActif(reglagesDe(id)) && ["partenaires.lire", "dossiers.ecrire"].every((d) => permissionsDe(id).includes(d));
+  };
+  // La question attend dans la zone de saisie de l'Assistant : la personne ajoute ce qu'elle sait et envoie elle-même.
+  async function discuter(m) {
+    if (saisieEnCours() || (feuille && feuille.dataset.sale)) {
+      if (!(await confirmer(tr(garde.message), tr("Quitter sans enregistrer"), true, tr("Continuer la saisie")))) return;
+      panneaux.clear();
+    }
+    const cp = m.contrepartie || {};
+    const qui = [nomConnu(connueDe(m)) || cp.nom, cp.compte ? `${tr("compte")} …${String(cp.compte).slice(-4)}` : ""].filter(Boolean).join(", ");
+    const texte = tr("Banque, mouvement M-{ref} du {date}, {montant}{qui}. Aide-moi à trouver ce que c'est. Ce que je sais : ", {
+      ref: String(m.id).replace(/-/g, "").slice(0, 8),
+      date: formatDate(m.date),
+      montant: `${m.montant > 0 ? "+" : "−"} ${argent(Math.abs(m.montant))}`,
+      qui: qui ? ` (${qui})` : "",
+    });
+    try {
+      sessionStorage.setItem(CLE_BROUILLON, texte);
+    } catch {
+      return toast(tr("Ce navigateur refuse le stockage de la page : ouvrez l'Assistant et collez l'échange."), true);
+    }
+    const id = entiteIci();
+    if (fermerFeuille) fermerFeuille();
+    passerDans(id);
+    naviguer("#/agent/nouvelle");
+  }
+  // Ce que la banque sait de chaque compte : retenu à chaque validation, à oublier s'il est faux.
+  function fenetreConnus() {
+    const liste = h("div", { class: "banque-comptes" });
+    const cherche = h("input", { type: "search", class: "banque-connus-cherche", "aria-label": tr("Chercher un compte"), placeholder: tr("Nom ou fin du numéro"), oninput: () => dessiner() });
+    const dessiner = () => {
+      const q = cherche.value.trim().toLowerCase();
+      const tous = (ecran.d && ecran.d.contreparties) || [];
+      const vus = tous.filter((k) => !q || `${nomConnu(k)} ${k.nom} ${String(k.compte).slice(-4)}`.toLowerCase().includes(q));
+      liste.replaceChildren(...(vus.length
+        ? vus.map((k) => h("article", { class: "carte banque-connu" },
+          h("p", { class: "carte-titre" }, nomConnu(k)),
+          h("p", { class: "carte-sous" }, [tr(GENRES_CONNUS[k.genre] || k.genre), k.compte ? `${tr("compte")} …${String(k.compte).slice(-4)}` : tr("reconnu par le nom"), k.nom && k.nom !== nomConnu(k) ? k.nom : "", k.dernier_le ? tr("vu le {date}", { date: formatDate(k.dernier_le.slice(0, 10)) }) : ""].filter(Boolean).join(" · ")),
+          ecrit ? h("button", { type: "button", class: "lien", onclick: async () => {
+            if (!(await confirmer(tr("Oublier ce compte ? Il sera retenu de nouveau à la prochaine validation d'un de ses mouvements."), tr("Oublier"), true))) return;
+            await agir(() => etat.store.banqueRpc("banque_contrepartie_oublier", { p_id: k.id }), tr("Compte oublié"));
+            dessiner();
+          } }, tr("Oublier")) : null))
+        : [h("p", { class: "banque-vide" }, tous.length ? tr("Aucun compte ne correspond.") : tr("Aucun compte retenu pour l'instant. Chaque rapprochement validé en retient un."))]));
+    };
+    dessiner();
+    modal(tr("Comptes connus"), h("div", null, h("p", { class: "aide" }, tr("Pour corriger un compte, validez un de ses mouvements avec la bonne personne, ou oubliez-le.")), cherche, liste), { large: true });
+  }
+  const boutonConnus = () => (ecran.d && ecran.d.contreparties ? h("button", { type: "button", class: "secondaire", onclick: fenetreConnus }, tr("Comptes connus")) : null);
 
   // « Dites ce que c'est » : une phrase en langage courant, traduite en proposition structurée (l'IA en ligne, des règles simples en
   // démo). Rien n'est écrit avant que la personne valide la proposition affichée.
@@ -1069,7 +1131,8 @@ export async function vueBanque({ integre = null } = {}) {
     const resteCentiemes = () => aExpliquer - parts.reduce((t, p) => t + Math.round(lu(p.somme) * 100), 0);
     const plat = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]/g, "");
     const nomCp = plat((m.contrepartie || {}).nom || m.description);
-    const partenaireConnu = nomCp ? (etat.brut.partenaires || []).find((x) => plat(x.nom).length >= 4 && nomCp.includes(plat(x.nom))) : null;
+    const connue = connueDe(m);
+    const partenaireConnu = (connue && connue.genre === "partenaire" && (etat.brut.partenaires || []).find((x) => x.id === connue.partenaire_id)) || (nomCp ? (etat.brut.partenaires || []).find((x) => plat(x.nom).length >= 4 && nomCp.includes(plat(x.nom))) : null);
 
     function choixFiche(part, nomGroupe) {
       const recherche = h("input", { type: "search", class: "banque-fiche-recherche", "aria-label": tr("Chercher une fiche"), placeholder: tr("Partenaire, dossier, montant…") });
@@ -1287,7 +1350,10 @@ export async function vueBanque({ integre = null } = {}) {
         // Sans catégorie reconnue, la première de la liste (frais bancaires) passerait pour un choix : la personne choisit.
         else if (voulu.nature === "depense") (cat.prepend(h("option", { value: "" }, tr("Choisir la catégorie"))), (cat.value = ""));
       } else if (!rang && propose && natures.includes(propose.cible)) type.value = propose.cible;
-      else if (!rang && partenaireConnu) {
+      else if (!rang && entree && connue && connue.genre === "client" && connue.clients && natures.includes("paiement")) {
+        type.value = "paiement";
+        choix.chercher(nomConnu(connue));
+      } else if (!rang && partenaireConnu) {
         type.value = entree ? "commission" : "net";
         choix.chercher(partenaireConnu.nom);
       } else if (!entree) type.value = "depense";
@@ -1629,7 +1695,7 @@ export async function vueBanque({ integre = null } = {}) {
       zone.replaceChildren(...[
         h("p", { class: "banque-import-titre" }, tr("Relevé de {mois}, compte {compte}, {devise}", { mois: libelleMois(a.periode), compte: a.compte.numero, devise: a.compte.devise })),
         listeControles(a.controles),
-        remplacer ? h("label", { class: "case" }, remplacer, tr("Remplacer le relevé déjà importé pour ce mois. Les dépenses créées depuis ce relevé sont annulées, sauf celles qui ont une pièce ou une note : elles sont reproposées sur la nouvelle ligne.")) : null,
+        remplacer ? h("label", { class: "case" }, remplacer, reimport.valeurs.reprise ? tr("Remplacer le relevé déjà importé pour ce mois. Les rapprochements, les lignes ignorées et les notes sont gardés pour les lignes qui se retrouvent dans ce fichier.") : tr("Remplacer le relevé déjà importé pour ce mois. Les dépenses créées depuis ce relevé sont annulées, sauf celles qui ont une pièce ou une note : elles sont reproposées sur la nouvelle ligne.")) : null,
         lu ? h("label", { class: "case" }, lu, unOuPlusieurs(alertes.length, N_("J'ai lu l'alerte, importer quand même"), N_("J'ai lu les {n} alertes, importer quand même"))) : null,
         bloque.length ? h("p", { class: "erreur", role: "alert" }, tr("Un contrôle bloque l'import : le fichier n'est pas enregistré.")) : null,
         h("div", { class: "actions" }, bouton),

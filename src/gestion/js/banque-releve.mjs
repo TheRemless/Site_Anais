@@ -280,12 +280,52 @@ export function lierFrais(mouvements, f = FORMATS.krungthai) {
 export const empreinteMouvement = (m) => [m.date, m.heure, m.code, m.montant, m.solde, net(m.description).toUpperCase()].join("|");
 
 // ---- Contrôles ------------------------------------------------------------------------------------------------------------------
+// Les lignes d'un relevé qui se retrouvent dans celui qui le remplace : la règle de banque_lignes_reprises (migration 360), à changer avec
+// elle. anciennes : lignes en base { id, empreinte, date, heure, code, description, montant, solde } (montants en unités) ; nouvelles :
+// mouvements lus du fichier (montants en centièmes). Rend Map identifiant ancien → rang dans le nouveau relevé.
+export function lignesReprises(anciennes, nouvelles) {
+  const unSeul = (liste, cle) => {
+    const m = new Map();
+    for (const x of liste) m.set(cle(x), m.has(cle(x)) ? null : x);
+    return m;
+  };
+  const texte = (x) => String(x ?? "").slice(0, 300).toUpperCase();
+  const compte = (m) => String((m.contrepartie || {}).compte ?? "").replace(/\D/g, "");
+  const vieilles = anciennes.map((m) => ({ ...m, c: Math.round(Number(m.montant) * 100), s: Math.round(Number(m.solde) * 100), d: texte(m.description), cpt: compte(m) }));
+  const neuves = nouvelles.map((m) => ({ ...m, c: m.montant, s: m.solde, d: texte(m.description), cpt: compte(m), empreinte: empreinteMouvement(m).slice(0, 600) }));
+  const designe = (liste, x, sauf) => liste.some((y) => y !== sauf && y.date === x.date && y.code === x.code && y.c === x.c && y.d === x.d);
+  const reprises = new Map();
+  const prises = new Set();
+  const passe = (cle, garder = () => true) => {
+    const v = unSeul(vieilles.filter((x) => !reprises.has(x.id)), cle);
+    const n = unSeul(neuves.filter((x) => !prises.has(x)), cle);
+    for (const [k, a] of v) {
+      const b = a && n.get(k);
+      if (b && garder(a, b)) (reprises.set(a.id, b.rang), prises.add(b));
+    }
+  };
+  // 1. La même ligne, à la lettre. 2. Sans le solde (une opération ajoutée plus haut décale tous les soldes). 3. Sans la description.
+  passe((x) => x.empreinte);
+  passe((x) => JSON.stringify([x.date, x.heure, x.code, x.c, x.d]), (a) => !!a.heure);
+  // Ni deux comptes différents, ni une description qui désigne une autre ligne.
+  passe((x) => `${x.date}|${x.c}|${x.s}`, (a, b) => (a.heure === b.heure || !a.heure || !b.heure) && (a.cpt === b.cpt || !a.cpt || !b.cpt) && !designe(neuves, a, b) && !designe(vieilles, b, a));
+  return reprises;
+}
+// Avant de remplacer : combien de lignes traitées sont gardées, combien ne sont pas dans le fichier.
+export function repriseAttendue(anciennes, faites, nouvelles) {
+  const reprises = lignesReprises(anciennes, nouvelles);
+  const traitees = [...faites];
+  const gardes = traitees.filter((id) => reprises.has(id)).length;
+  return { gardes, perdus: traitees.length - gardes };
+}
+
 // Chaque contrôle : { code, etat: "ok" | "alerte" | "bloquant" | "sans_objet", valeurs }. Un « bloquant » empêche l'enregistrement ;
 // une « alerte » se lit et se confirme. Le texte est écrit par l'écran (traduit), d'après le code et les valeurs.
 // contexte :
 //   compte      { numero, devise } du compte choisi dans l'outil ;
 //   precedent   { periode, solde_fin } du dernier import gardé du mois d'avant (ou null) ;
-//   dejaImporte { id, importe_le } : un import gardé du même compte et du même mois (ou null) ;
+//   dejaImporte { id, importe_le, reprise, gardes, perdus } : un import gardé du même compte et du même mois (ou null) ; reprise : la base
+//               garde ce qui est fait au remplacement (migration 360), et le sort de ses lignes traitées ;
 //   connues     Set des empreinteMouvement déjà en base pour ce compte (autres imports gardés) ;
 //   aujourdhui  « AAAA-MM-JJ » dans le fuseau de l'organisation.
 export function controlerReleve(r, contexte = {}) {
@@ -339,7 +379,7 @@ export function controlerReleve(r, contexte = {}) {
   const connues = contexte.connues instanceof Set ? mv.filter((m) => contexte.connues.has(empreinteMouvement(m))).map((m) => m.rang) : [];
   ajouter("doublons", doubles.length ? "bloquant" : connues.length ? "alerte" : "ok", { dans_le_fichier: doubles, deja_en_base: connues });
   // 7. Le même mois déjà importé pour ce compte.
-  ajouter("reimport", contexte.dejaImporte ? "bloquant" : "ok", contexte.dejaImporte ? { import_id: contexte.dejaImporte.id, importe_le: contexte.dejaImporte.importe_le } : {});
+  ajouter("reimport", contexte.dejaImporte ? "bloquant" : "ok", contexte.dejaImporte ? { import_id: contexte.dejaImporte.id, importe_le: contexte.dejaImporte.importe_le, reprise: !!contexte.dejaImporte.reprise, gardes: contexte.dejaImporte.gardes || 0, perdus: contexte.dejaImporte.perdus || 0 } : {});
   // 8. Continuité avec le solde final du mois d'avant.
   if (!contexte.precedent) ajouter("continuite", "sans_objet", { mois: moisPrecedent(r.periode) });
   else ajouter("continuite", contexte.precedent.solde_fin === r.solde_debut ? "ok" : "alerte", { mois: contexte.precedent.periode, fin_precedent: contexte.precedent.solde_fin, debut: r.solde_debut });

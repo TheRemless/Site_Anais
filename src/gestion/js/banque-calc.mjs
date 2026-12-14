@@ -1,7 +1,7 @@
 // Module Banque (01.12.2026) : la logique pure de l'écran. Statuts, regroupement des propositions par mouvement, lien vers la fiche de
 // salaire (contrat avec le module Salaires), synthèse du mois pour la fiduciaire et son export CSV, textes des contrôles du relevé.
 // Testée par tests/gestion-banque-calc.test.js.
-import { N_, tr } from "./i18n.mjs";
+import { N_, tr, pluriel } from "./i18n.mjs";
 
 export const STATUTS_MOUVEMENT = {
   rapproche: N_("Rapproché"),
@@ -253,7 +253,13 @@ export function texteControle(c, montant, { date = (x) => x, mois = (x) => x } =
       if ((v.deja_en_base || []).length) return tr("{n} lignes déjà importées avec un autre relevé.", { n: v.deja_en_base.length });
       return tr("Aucune ligne en double.");
     case "reimport":
-      return c.etat === "ok" ? tr("Premier import de ce mois pour ce compte.") : tr("Ce mois est déjà importé pour ce compte. Le remplacer retire les rapprochements du relevé d'avant.");
+      if (c.etat === "ok") return tr("Premier import de ce mois pour ce compte.");
+      if (!v.reprise) return tr("Ce mois est déjà importé pour ce compte. Le remplacer retire les rapprochements du relevé d'avant.");
+      return [
+        tr("Ce mois est déjà importé pour ce compte. Le remplacer garde ce qui est déjà fait."),
+        v.gardes ? pluriel(v.gardes, N_("{n} ligne traitée est gardée."), N_("{n} lignes traitées sont gardées.")) : "",
+        v.perdus ? pluriel(v.perdus, N_("{n} ligne traitée n'est pas dans ce fichier : son rapprochement sera retiré."), N_("{n} lignes traitées ne sont pas dans ce fichier : leur rapprochement sera retiré.")) : "",
+      ].filter(Boolean).join(" ");
     case "continuite":
       if (c.etat === "sans_objet") return tr("Pas de relevé du mois d'avant ({mois}) pour comparer le solde de départ.", { mois: mois(v.mois) });
       return c.etat === "ok" ? tr("Le solde de départ suit le solde final de {mois}.", { mois: mois(v.mois) }) : tr("Le solde de départ ({debut}) ne suit pas le solde final de {mois} ({fin}).", { debut: montant(v.debut), mois: mois(v.mois), fin: montant(v.fin_precedent) });
