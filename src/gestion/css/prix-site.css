@@ -41,7 +41,7 @@
 .px-nom span { display: block; color: var(--texte-2); font-size: var(--texte-xs); }
 .px-val { display: block; min-width: 0; font-variant-numeric: tabular-nums; }
 .px a.px-tarif { display: flex; flex-direction: column; justify-content: center; min-height: var(--cible); color: inherit; text-decoration: none; border-radius: var(--rayon-controle); }
-.px a.px-tarif > span:last-child { text-decoration: underline; text-decoration-color: var(--bord-fort); text-underline-offset: 3px; }
+.px a.px-tarif > span.px-source { text-decoration: underline; text-decoration-color: var(--bord-fort); text-underline-offset: 3px; }
 .px-val em { font-style: normal; font-weight: 700; font-size: var(--texte-m); display: block; overflow-wrap: anywhere; }
 .px-val span { display: block; font-size: var(--texte-xs); color: var(--texte-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .px-val em.vide-prix { color: var(--texte-2); font-weight: 500; font-size: var(--texte-s); }

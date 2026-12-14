@@ -305,7 +305,7 @@ export function vuePrixSite() {
       !l.periode && l.paliers ? h("span", null, tr("Prix de groupe à part")) : null,
       ...l.aussiDiff.map((a) => h("span", { class: "px-periode" }, tr("Aussi {prix} ({tarif})", { prix: thb(a.prix), tarif: a.libelle }))),
     ];
-    return h("a", { class: "px-val px-tarif", href: lienTarif(l), "data-f": `tarif:${l.cle}`, title: [t.partenaire, t.libelle].filter(Boolean).join(", "), "aria-label": tr("Voir le tarif de {ligne}", { ligne: nomLigne(l.cle) }), onclick: () => (m.hauteur = window.scrollY) }, etiquette, montant, h("span", null, sousTexte), enPlus);
+    return h("a", { class: "px-val px-tarif", href: lienTarif(l), "data-f": `tarif:${l.cle}`, title: [t.partenaire, t.libelle].filter(Boolean).join(", "), "aria-label": tr("Voir le tarif de {ligne}", { ligne: nomLigne(l.cle) }), onclick: () => (m.hauteur = window.scrollY) }, etiquette, montant, h("span", { class: "px-source" }, sousTexte), enPlus);
   }
 
   function alerteDe(l) {
