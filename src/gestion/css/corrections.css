@@ -1,0 +1,73 @@
+/* Corriger ses erreurs (14.12.2026) : changer d'entreprise, fusionner, corbeille, modifier plusieurs tarifs. Chargée à la demande. */
+.cr-apercu { display: grid; gap: 12px; margin-top: 4px; }
+.cr-apercu > p, .cr-apercu > .champ { margin: 0; }
+.cr-apercu .bandeau-info { margin: 0; }
+.cr-apercu .actions { flex-wrap: wrap; }
+.cr-blocage { margin: 0; padding: 12px 16px; border: 1px solid var(--bord); border-radius: var(--rayon); background: var(--surface-2); }
+.cr-blocage p { margin: 0 0 4px; }
+.cr-blocage p:last-child { margin: 8px 0 0; }
+ul.cr-blocage { padding-left: 32px; }
+.cr-paire { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; padding: 12px 16px; border: 1px solid var(--bord); border-radius: var(--rayon); }
+.cr-paire > div { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.cr-paire > div:last-child { text-align: right; }
+.cr-paire button { min-height: 44px; }
+.cr-sous { display: block; font-size: var(--texte-xs); color: var(--texte-2); }
+.cr-notes { margin: 4px 0 0; padding: 8px 12px; max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: var(--texte-s); background: var(--surface-2); border-radius: var(--rayon); }
+
+.cr-liste { list-style: none; margin: 0; padding: 0; }
+.cr-liste li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--bord); }
+.cr-quoi { min-width: 0; overflow-wrap: anywhere; }
+.cr-quoi .tag { margin-left: 8px; }
+.cr-liste button { min-height: 44px; flex: none; }
+
+.cr-liens { display: flex; flex-wrap: wrap; gap: 0 20px; }
+.cr-liens button { min-height: 44px; }
+.cr-doublon { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 0 0 16px; }
+.cr-doublon button { min-height: 44px; }
+
+/* Choix de plusieurs tarifs : la barre reste sous la main pendant qu'on fait défiler. */
+.cr-barre[hidden] { display: none; }
+.cr-barre { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; padding: 8px 12px; background: var(--surface); border: 1px solid var(--bord-fort); border-radius: var(--rayon); box-shadow: var(--ombre); }
+.cr-barre .cr-compte { flex: 1 1 140px; font-weight: 600; }
+.cr-barre .cr-compte small { display: block; font-weight: 400; color: var(--texte-2); }
+.cr-barre button { min-height: 44px; }
+.cr-dernier { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 0 0 8px; padding: 8px 12px; border: 1px solid var(--bord); border-radius: var(--rayon); background: var(--surface-2); font-size: var(--texte-s); }
+.cr-dernier button { min-height: 44px; }
+.cr-case { width: 44px; text-align: center; padding: 0 !important; }
+.cr-case label { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; cursor: pointer; }
+.cr-case input, .cr-choix input { width: 20px; height: 20px; }
+.lst-tarifs tr.cr-coche td { background: var(--teal-100); }
+.cr-choix { display: flex; align-items: flex-start; gap: 8px; padding: 0 12px 0 0; cursor: pointer; }
+.cr-choix > .cr-zone { display: flex; align-items: center; justify-content: center; flex: none; width: 44px; min-height: 44px; }
+.cr-choix > .lst-ligne { flex: 1; min-width: 0; }
+.cr-choix.cr-coche { background: var(--teal-100); }
+
+.cr-prix { display: grid; gap: 4px; }
+.cr-quels { display: flex; flex-wrap: wrap; gap: 0 20px; margin: 0; padding: 0; border: 0; }
+.cr-quels legend { font-size: var(--texte-xs); color: var(--texte-2); padding: 0; }
+.cr-bilan { margin: 8px 0; font-weight: 600; font-size: var(--texte-s); }
+.cr-site { display: block; margin-top: 4px; font-weight: 400; color: var(--texte-2); }
+.cr-avant-apres { max-height: 40vh; overflow: auto; }
+.cr-avant-apres:empty { display: none; }
+.cr-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--texte-s); }
+.cr-table th, .cr-table td { padding: 8px 8px 8px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--bord); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.cr-table th { position: sticky; top: 0; background: var(--surface); font-size: var(--texte-xs); color: var(--texte-2); }
+.cr-table th:first-child { width: 48%; }
+.cr-valeur { display: block; }
+.cr-valeur small { display: block; font-size: 12px; color: var(--texte-2); }
+
+@media (max-width: 640px) {
+  .cr-paire { grid-template-columns: minmax(0, 1fr); }
+  .cr-paire > div:last-child { text-align: left; }
+  .cr-liste li { align-items: flex-start; flex-direction: column; gap: 4px; }
+}
+
+/* Au téléphone, la barre reste sous le pouce, au-dessus des onglets ; la liste garde sa fin visible. */
+@media (max-width: 899px), (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) {
+  .cr-barre { position: fixed; top: auto; bottom: var(--barre-basse); left: 0; right: 0; z-index: 29; gap: 4px 8px; margin: 0; padding: 8px 12px; border-width: 1px 0 0; border-radius: 0; }
+  .cr-barre[hidden] { display: none; }
+  .cr-barre .cr-compte { flex-basis: 100%; }
+  .cr-barre .cr-compte small { display: inline; margin-left: 8px; }
+  .cr-barre button { flex: 1 1 auto; padding-left: 8px; padding-right: 8px; }
+  .cr-barre:not([hidden]) + * { padding-bottom: 140px; }
+}

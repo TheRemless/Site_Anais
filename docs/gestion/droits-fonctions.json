@@ -73,6 +73,7 @@
   "annuler_import(uuid,boolean)": [
    "authenticated"
   ],
+  "archiver_catalogue()": [],
   "archiver_document()": [
    "authenticated"
   ],
@@ -225,6 +226,7 @@
   "banque_voit_tous_salaires()": [],
   "calculer_nets_reservation(uuid,boolean,boolean)": [],
   "champs_import(uuid,text,jsonb)": [],
+  "changer_partenaire_services(uuid[],uuid)": [],
   "choisir_ma_langue(text)": [
    "authenticated"
   ],
@@ -285,6 +287,9 @@
   "controler_service_avec_options()": [],
   "controler_service_sur_place()": [],
   "controler_site()": [],
+  "corbeille_catalogue(uuid)": [
+   "authenticated"
+  ],
   "creer_entreprise(text,text,jsonb,jsonb,jsonb,uuid)": [
    "authenticated"
   ],
@@ -468,6 +473,9 @@
    "authenticated"
   ],
   "fusionner_nets_reservation()": [],
+  "fusionner_partenaires(uuid,uuid,boolean)": [
+   "authenticated"
+  ],
   "garder_agent_brouillon(uuid,uuid,text,integer,bigint)": [
    "authenticated"
   ],
@@ -814,9 +822,14 @@
    "service_role"
   ],
   "releve_vente_convertie(uuid,numeric)": [],
+  "remettre_catalogue(text,jsonb)": [],
+  "remettre_options(jsonb)": [],
   "remise_reservation(uuid)": [],
   "remplir_nets_reservation()": [],
   "reserver_agent_conversation(uuid,text[])": [
+   "authenticated"
+  ],
+  "restaurer_catalogue(uuid)": [
    "authenticated"
   ],
   "restaurer_document(uuid)": [
@@ -893,6 +906,12 @@
   ],
   "taches_whatsapp_lien()": [],
   "terminer_import(uuid)": [
+   "authenticated"
+  ],
+  "transferer_partenaire(uuid,uuid,boolean,text,jsonb,boolean,boolean)": [
+   "authenticated"
+  ],
+  "transferer_tarifs(uuid[],uuid,boolean,jsonb,boolean,boolean)": [
    "authenticated"
   ],
   "travail_depuis(uuid,timestamp with time zone)": [],

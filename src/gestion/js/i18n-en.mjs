@@ -3258,7 +3258,6 @@ export const EN = {
   "« {nom} » a {n} service enregistré. Le supprimer retirerait l'opérateur de ce service, de son voucher et des commissions. Masquez-le plutôt : il ne sera plus proposé et ce qui existe ne change pas.": "“{nom}” has {n} booking. Deleting it would remove the operator from that booking, its voucher and the commissions. Hide it instead: it will no longer be offered and nothing that exists changes.",
   "« {nom} » a {n} services enregistrés. Le supprimer retirerait l'opérateur de ces services, de leurs vouchers et des commissions. Masquez-le plutôt : il ne sera plus proposé et ce qui existe ne change pas.": "“{nom}” has {n} bookings. Deleting it would remove the operator from those bookings, their vouchers and the commissions. Hide it instead: it will no longer be offered and nothing that exists changes.",
   "Supprimer définitivement « {nom} » ? Partent avec lui : {tarifs}, {trajets}, leurs prix nets, ses coordonnées bancaires et ses commissions. {taches} Aucun service n'est enregistré avec lui. Cette suppression ne peut pas être annulée : pour le garder sans le proposer, masquez-le.": "Delete “{nom}” for good? These go with it: {tarifs}, {trajets}, their net prices, its bank details and its commissions. {taches} No booking uses it. This cannot be undone: to keep it without offering it, hide it.",
-  "Sa tâche reste, sans partenaire.": "Its task stays, without a partner.",
   "Ses {n} tâches restent, sans partenaire.": "Its {n} tasks stay, without a partner.",
   "Monter « {libelle} »": "Move “{libelle}” up",
   "Descendre « {libelle} »": "Move “{libelle}” down",
@@ -4787,3 +4786,7 @@ for (const [k, v] of Object.entries(EN_PROCEDURES)) if (!(k in EN)) EN[k] = v;
 // Briques réglables par l’agence (types de partenaires, genres de service, choix avec recherche) : traductions à part, sans remplacer une clé déjà là.
 import { EN_BRIQUES } from "./i18n-en-briques.mjs";
 for (const [k, v] of Object.entries(EN_BRIQUES)) if (!(k in EN)) EN[k] = v;
+
+// Corriger ses erreurs (déplacer, fusionner, corbeille, modifier plusieurs tarifs) : traductions à part, sans remplacer une clé déjà là.
+import { EN_ERREURS } from "./i18n-en-erreurs.mjs";
+for (const [k, v] of Object.entries(EN_ERREURS)) if (!(k in EN)) EN[k] = v;

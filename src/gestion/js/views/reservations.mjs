@@ -461,10 +461,19 @@ async function supprimerReservation(r) {
   }
   if (changements.some((x) => x.doc.type === "facture_locale")) phrases.push(tr("La facture locale est mise à jour aussi."));
   if (!(await confirmer(phrases.join(" "), tr("Supprimer"), true))) return false;
+  // Gardé pour « Annuler » : la réservation, ses nets et les factures telles qu'elles étaient.
+  const ligne = structuredClone(etat.brut.reservations.find((x) => x.id === r.id) || r);
+  const nets = structuredClone(netReservation(r));
+  const documents = [];
   try {
-    for (const { doc, suite } of changements) await modifier("documents", doc.id, { contenu: suite.contenu, updated_at: new Date().toISOString() });
+    for (const { doc, suite } of changements) {
+      const avant = structuredClone(doc.contenu);
+      const maj = await modifier("documents", doc.id, { contenu: suite.contenu, updated_at: new Date().toISOString() });
+      documents.push({ id: doc.id, avant, apres: maj.contenu });
+    }
     await supprimer("reservations", r.id);
     await synchroniserDatesDossier(r.dossier_id);
+    (await import("./annuler-suppression.mjs")).reservationSupprimee({ ligne, nets, documents, apres: () => synchroniserDatesDossier(r.dossier_id) });
     return true;
   } catch (err) {
     toast(tr("Suppression impossible : {message}", { message: messageRefus(err) }), true);

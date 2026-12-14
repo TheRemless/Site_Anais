@@ -71,6 +71,7 @@ import { refusRouvrir } from "./demandes-site-suite-calc.mjs";
 import { importerLocal, annulerLocal as annulerImportLocal, droitImport } from "./import-calc.mjs";
 import { comptaRepondreLocal, partDisparue } from "./compta-local.mjs";
 import { methodesBanque, TABLES_BANQUE } from "./banque-local.mjs";
+import { methodesCorrections } from "./store-local-corrections.mjs";
 import { banqueDemo } from "./banque-demo.mjs";
 import { contenuSansLecturesBanque, droitsAReserver } from "./agent-banque-lecture.mjs";
 // Les outils d'argent de la démonstration, importés avec elle : un import à la demande de plus découpait le code du démarrage en morceaux
@@ -883,8 +884,11 @@ export function creer() {
     data.journal.length = Math.min(data.journal.length, 500);
   };
 
+  // Corriger ses erreurs : corbeille du catalogue, déplacer, fusionner, modifier en lot (migrations 340 à 343).
+  const corrections = methodesCorrections({ data: () => data, remplacer: (d) => (data = d), sauve: () => sauve(), uid, contexte: () => contexte(), journaliser: (...a) => journaliser(...a), utilisateur: () => utilisateur });
   return {
     mode: "demo",
+    rpc: corrections.rpc,
     ...methodesFiche({ data: () => data, sauve: () => sauve(), droit: (e, code) => droit(e, code), journaliser: (...a) => journaliser(...a), uid, utilisateur: () => utilisateur }),
     ...methodesBanque({ data: () => data, sauve: () => sauve(), uid, droit: (e, c) => droit(e, c), optionPrise: () => ((data.organisations.find((o) => o.id === monOrg()) || {}).options || []).includes("banque"), utilisateur: () => utilisateur }),
     async session() {
@@ -2626,6 +2630,8 @@ export function creer() {
     async supprimer(table, id) {
       const ligne = data[table].find((r) => r.id === id);
       if (ligne) garderBandeau(table, ligne.entite_id);
+      // Comme la base (migration 340) : un partenaire, un tarif ou un trajet va dans la corbeille avec ce qui part avec lui.
+      if (ligne && ["partenaires", "prestations", "trajets"].includes(table)) corrections.archiver(table, ligne);
       if (table === "documents" && ligne) garderDeviseDossier(ligne.dossier_id, (avant) => avant.filter((d) => d.id !== id));
       // Un devis ou une facture supprimé seul reste 90 jours restaurable (comme documents_historique en base).
       if (table === "documents" && ligne) data.corbeille_documents = [{ ligne: structuredClone(ligne), supprime_le: new Date().toISOString() }, ...data.corbeille_documents.filter((x) => x.ligne.id !== id)];

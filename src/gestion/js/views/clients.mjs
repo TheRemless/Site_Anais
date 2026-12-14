@@ -595,9 +595,11 @@ function zoneSupprimer(client, id, dossiers) {
               } catch {}
               if (await confirmer(tr("Supprimer définitivement {nomClient} ?", { nomClient: nomClient(client) }), tr("Supprimer"), true)) {
                 try {
+                  const avant = structuredClone(etat.brut.clients.find((c) => c.id === id));
                   await supprimer("clients", id);
                   etat.garde = null;
                   naviguer("#/clients");
+                  (await import("./annuler-suppression.mjs")).clientSupprime(avant, id);
                 } catch (err) {
                   toast(tr("Suppression impossible : {message}", { message: err.message }), true);
                 }

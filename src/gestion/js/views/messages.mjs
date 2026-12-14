@@ -1,5 +1,5 @@
 // Messages types : la fenêtre « Copier un message » (depuis une réservation ou un dossier) et l'écran qui les gère.
-import { reglages, estAdmin, enregistrerReglages, modeTaxi, thaiPresent } from "../etat.mjs";
+import { reglages, estAdmin, enregistrerReglages, modeTaxi, thaiPresent, naviguer } from "../etat.mjs";
 import { h, champ, modal, confirmer, toast, icone } from "../ui.mjs";
 import { uid, messagesDefautPour } from "../defauts.mjs";
 import { remplirGabarit, destinataireMessage, gabaritsPropose, gabaritsManquants, gabaritsRemis, langueClient } from "../operations-calc.mjs";
@@ -197,7 +197,13 @@ function formulaireMessage(m, apres) {
       // Supprimer le seul message d'un usage fait revenir le modèle de départ : on le dit, et on renvoie vers « Proposer ce message ».
       const defautRevient = defautsEntreprise().some((d) => d.cle === m.cle && d.langue === m.langue && !messagesTypes().some((x) => x.id !== m.id && x.cle === m.cle && x.langue === m.langue));
       const texte = defautRevient ? tr("Supprimer « {titre} » ? Le modèle de départ de cet usage sera de nouveau proposé à sa place. Pour ne plus rien proposer, décochez plutôt « Proposer ce message ».", { titre: m.titre }) : tr("Supprimer « {titre} » ?", { titre: m.titre });
-      if (await confirmer(texte, tr("Supprimer"), true)) { await enregistrerReglages({ ...reglages(), messages: messagesTypes().filter((x) => x.id !== m.id) }); apres(); }
+      if (await confirmer(texte, tr("Supprimer"), true)) {
+        const rang = messagesTypes().findIndex((x) => x.id === m.id);
+        const avant = messagesTypes()[rang];
+        await enregistrerReglages({ ...reglages(), messages: messagesTypes().filter((x) => x.id !== m.id) });
+        apres();
+        if (avant) (await import("./annuler-suppression.mjs")).messageSupprime(avant, rang, () => naviguer(location.hash));
+      }
     } }, tr("Supprimer")) : null, h("button", { class: "principal", type: "submit" }, tr("Enregistrer")))
   );
 }

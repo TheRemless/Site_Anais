@@ -1,5 +1,5 @@
 // Partenaires : la liste, la fiche d'un partenaire (contact, tarifs, règles, contrat, banque, tâches) et les formulaires.
-import { etat, peut, inserer, modifier, supprimer, naviguer, partenaireDe, nomPartenaire, netPrestation, privePartenaire, enregistrerLie, modeTaxi, modeExcursions, moduleActif, exemple, reglages, thaiPresent, linePresent, dossiersAnnules, clientParId, nomClient } from "../etat.mjs";
+import { etat, peut, inserer, modifier, supprimer, recharger, naviguer, entitesAccessibles, permissionsDe, partenaireDe, nomPartenaire, netPrestation, privePartenaire, enregistrerLie, modeTaxi, modeExcursions, moduleActif, exemple, reglages, thaiPresent, linePresent, dossiersAnnules, clientParId, nomClient } from "../etat.mjs";
 import { assistantActif } from "../assistant-calc.mjs";
 import { seuilMarge } from "../documents-reglages-calc.mjs";
 import { DROITS_BROCHURE } from "../brochure-calc.mjs";
@@ -31,6 +31,7 @@ import { chargerListesCss } from "./listes-css.mjs";
 import { genresService, genresProposes } from "../genres-service-calc.mjs";
 import { typesPartenaires, nomType, typeDuPartenaire, zoneDe, zonesDe, memeZone, nouvelleCleType, suiviCategorie, LONGUEUR_NOM_TYPE } from "../types-partenaires-calc.mjs";
 import { copier } from "./copier.mjs";
+import { doublonsPartenaire } from "../fusion-partenaires-calc.mjs";
 import { blocBanque } from "./banque-partenaire.mjs";
 
 export { prix, voitNets };
@@ -231,6 +232,9 @@ export function listePartenaires() {
       pied
     );
   }
+  // Caché tant que la base n'a pas la corbeille (migration 340).
+  const lienCorbeille = peut("partenaires.supprimer") ? h("div", { class: "cr-liens", hidden: true }, h("button", { class: "lien", type: "button", onclick: async () => (await import("./corrections.mjs")).ouvrirCorbeille() }, tr("Corbeille des partenaires"))) : null;
+  if (lienCorbeille) import("./corrections.mjs").then((m) => (m.chargerStyle(), m.montrerSiDisponible(lienCorbeille)), () => {});
   const nouveau = () => (peut("partenaires.ecrire") ? h("button", { class: "secondaire petit lst-nouveau", type: "button", onclick: ouvrirNouveauPartenaire }, tr("Nouveau partenaire")) : h("span"));
   dessiner();
   return h(
@@ -240,7 +244,8 @@ export function listePartenaires() {
     outils,
     h("div", { class: "lst-filtres-zone lst-barre-bureau" }, cherche("rech-partenaires"), h("div", { class: "lst-filtres-types" }, ...filtres(), reglerTypes()), h("span", { class: "lst-espace" }), nouveau()),
     corps,
-    caseMasques()
+    caseMasques(),
+    lienCorbeille
   );
 }
 
@@ -280,6 +285,19 @@ export function fichePartenaire(id) {
   // pas les nets, en Taxi (le chauffeur est payé par le client) ni pour un apporteur.
   const zoneDu = h("div", { class: "pf-du-zone" });
   if (voitNets() && !modeTaxi() && !estApporteur(p)) import("./partenaire-du.mjs").then((m) => m.remplirDuPartenaire(zoneDu, p, rafraichir), () => {}); // hors connexion : la fiche reste sans ce bloc, sans message
+  // Corriger une erreur (14.12.2026) : mauvaise entreprise, fiche saisie deux fois.
+  const ailleurs = entitesAccessibles().some((e) => e.id !== p.entite_id && permissionsDe(e.id).includes("partenaires.ecrire"));
+  const peutFusionner = ecrit && peut("partenaires.supprimer") && etat.db.partenaires.length > 1;
+  const doublons = peutFusionner ? doublonsPartenaire(p, etat.db.partenaires) : [];
+  const corriger = async (nom, ...args) => {
+    const m = await import("./corrections-partenaire.mjs");
+    m[nom](p, ...args);
+  };
+  const fusionner = (autre) => corriger("ouvrirFusionPartenaire", autre);
+  // Ces gestes apparaissent quand la base les connaît (migrations 340 à 343).
+  const gestes = [];
+  const geste = (noeud) => (noeud && ((noeud.hidden = true), gestes.push(noeud)), noeud);
+  if (ecrit || doublons.length || ailleurs) import("./corrections.mjs").then((m) => (m.chargerStyle(), gestes.forEach(m.montrerSiDisponible)), () => {});
   const bloc = (titre, ...contenu) => (contenu.flat().some(Boolean) ? h("section", { class: "bloc" }, h("h2", null, tr(titre)), ...contenu) : null);
   const ligne = (libelle, valeur) => (valeur ? h("div", { class: "ligne-info" }, h("span", { class: "ligne-libelle" }, tr(libelle)), h("span", null, valeur)) : null);
 
@@ -319,6 +337,7 @@ export function fichePartenaire(id) {
     ),
     joindre,
     lienServices,
+    peutFusionner && doublons.length ? geste(h("div", { class: "bandeau-info cr-doublon" }, h("span", null, tr("Doublon possible : « {nom} » ({raison}).", { nom: doublons[0].partenaire.nom, raison: doublons[0].raison === "nom" ? tr("même nom") : tr("même numéro") })), h("button", { class: "secondaire petit", type: "button", onclick: () => fusionner(doublons[0].partenaire.id) }, tr("Fusionner les deux fiches")))) : null,
     p.actif === false ? h("div", { class: "bandeau-info" }, tr("Ce partenaire est masqué : ni lui, ni ses tarifs, ni ses trajets ne sont proposés pour les nouvelles saisies. Les services déjà enregistrés, leurs factures et leurs vouchers ne changent pas."), ecrit ? h("div", { class: "actions gauche" }, h("button", { class: "principal petit", type: "button", onclick: () => basculerPartenaire(p, true, rafraichir) }, tr("Réactiver ce partenaire"))) : null) : null,
     zoneDu,
     h(
@@ -406,7 +425,8 @@ export function fichePartenaire(id) {
           { class: "entete-actions" },
           // Importer une brochure (assistant allumé, droit « Modifier les prix de vente ») : tarifs et horaires lus sur la brochure, à cocher.
           brochure ? h("button", { class: "secondaire petit", type: "button", onclick: async () => (await import("./brochure.mjs")).ouvrirImportBrochure(p, rafraichir) }, tr("Importer une brochure")) : null,
-          ajouteTarif ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirPrestation({ partenaire_id: p.id }, rafraichir) }, tr("Nouvelle prestation")) : null
+          ajouteTarif ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirPrestation({ partenaire_id: p.id }, rafraichir) }, tr("Nouvelle prestation")) : null,
+          ecrit && prestations.length > 1 ? geste(h("a", { class: "bouton secondaire petit", href: `#/tarifs?partenaire=${p.id}&choisir=1` }, tr("Modifier plusieurs"))) : null
         ) : null
       ),
       chercheTarif,
@@ -418,10 +438,12 @@ export function fichePartenaire(id) {
       h("div", { class: "entete petit-entete" }, h("h2", null, tr("À régler avec ce partenaire")), peut("taches.ecrire") ? h("button", { class: "secondaire petit", type: "button", onclick: () => nouvelleTache(p, rafraichir) }, tr("Nouvelle tâche")) : null),
       taches.length ? listeTaches(taches, { avecDossier: false }) : h("p", { class: "vide-court" }, tr("Rien en attente. Les points à clarifier avec le partenaire s'ajoutent ici comme des tâches."))
     ),
-    ecrit || peut("partenaires.supprimer")
+    ecrit || peut("partenaires.supprimer") || ailleurs
       ? h(
           "div",
-          { class: "zone-danger" },
+          { class: "zone-danger cr-liens" },
+          ailleurs ? geste(h("button", { class: "lien", type: "button", onclick: () => corriger("ouvrirDeplacerPartenaire") }, tr("Changer d'entreprise"))) : null,
+          peutFusionner ? geste(h("button", { class: "lien", type: "button", onclick: () => fusionner(null) }, tr("Fusionner avec une autre fiche"))) : null,
           ecrit && p.actif !== false ? h("button", { class: "lien", type: "button", onclick: () => basculerPartenaire(p, false, rafraichir) }, tr("Masquer ce partenaire")) : null,
           peut("partenaires.supprimer") ? h("button", { class: "lien danger-texte", type: "button", onclick: () => supprimerPartenaire(p, prestations, trajets, rafraichir) }, tr("Supprimer ce partenaire")) : null
         )
@@ -450,12 +472,20 @@ async function supprimerPartenaire(p, prestations, trajets, apres) {
     return;
   }
   const taches = etat.db.taches.filter((t) => t.partenaire_id === p.id).length;
-  const message = tr("Supprimer définitivement « {nom} » ? Partent avec lui : {tarifs}, {trajets}, leurs prix nets, ses coordonnées bancaires et ses commissions. {taches} Aucun service n'est enregistré avec lui. Cette suppression ne peut pas être annulée : pour le garder sans le proposer, masquez-le.", { nom: p.nom, tarifs: pluriel(prestations.length, N_("{n} tarif"), N_("{n} tarifs")), trajets: pluriel(trajets.length, N_("{n} trajet"), N_("{n} trajets")), taches: taches ? pluriel(taches, N_("Sa tâche reste, sans partenaire."), N_("Ses {n} tâches restent, sans partenaire.")) : "" });
-  if (!(await confirmer(message, tr("Supprimer définitivement"), true))) return;
+  const partent = { nom: p.nom, tarifs: pluriel(prestations.length, N_("{n} tarif"), N_("{n} tarifs")), trajets: pluriel(trajets.length, N_("{n} trajet"), N_("{n} trajets")), taches: taches ? pluriel(taches, N_("{n} tâche reste, sans partenaire."), N_("Ses {n} tâches restent, sans partenaire.")) : "" };
+  const { corbeilleDisponible, toastSupprime } = await import("./corrections.mjs");
+  const recuperable = await corbeilleDisponible();
+  const message = recuperable
+    ? tr("Supprimer « {nom} » ? Partent avec lui : {tarifs}, {trajets}, leurs prix nets, ses coordonnées bancaires et ses commissions. {taches} Aucun service n'est enregistré avec lui. Vous pourrez le récupérer pendant 90 jours dans la corbeille des partenaires.", partent)
+    : tr("Supprimer définitivement « {nom} » ? Partent avec lui : {tarifs}, {trajets}, leurs prix nets, ses coordonnées bancaires et ses commissions. {taches} Aucun service n'est enregistré avec lui. Cette suppression ne peut pas être annulée : pour le garder sans le proposer, masquez-le.", partent);
+  if (!(await confirmer(message, recuperable ? tr("Supprimer") : tr("Supprimer définitivement"), true))) return;
   try {
     await supprimer("partenaires", p.id);
-    toast(tr("Partenaire supprimé."));
+    // La base a effacé ses tarifs et ses trajets avec lui : la copie en mémoire suit.
+    await recharger();
     naviguer("#/partenaires");
+    if (recuperable) toastSupprime(tr("Partenaire supprimé."), p.id, () => naviguer(`#/partenaire/${p.id}`));
+    else toast(tr("Partenaire supprimé."));
   } catch (err) {
     toast(tr("Suppression impossible : {message}", { message: err.message }), true);
   }
@@ -769,6 +799,7 @@ export function formulairePartenaire(p, apres) {
         }
       },
     },
+    !p.id && entitesAccessibles().length > 1 ? h("p", { class: "aide" }, tr("Cette fiche sera créée dans {entreprise}.", { entreprise: (etat.brut.entites.find((e) => e.id === etat.entiteId) || {}).nom })) : null,
     h("div", { class: "grille-form" }, champ(tr("Nom"), nom), thaiPresent() || p.nom_thai ? champ(tr("Nom en thaï"), nomThai) : null, champ(tr("Type"), groupe), blocNouveau, champ(tr("Zone"), zone), zones),
     champ(tr("Rôle"), role),
     apporteur ? h("label", { class: "case", for: "p-apporteur" }, apporteur, tr("Apporteur d'affaires : envoie des clients (travel planner, agence)")) : null,
@@ -1082,6 +1113,9 @@ export function formulairePrestation(x, apres, options = {}) {
       return null;
     }
   };
+  // Le tarif saisi chez le mauvais partenaire (migration 341) : montré quand la base connaît le geste.
+  const deplacerAilleurs = x.id && ecrit ? h("button", { class: "secondaire", type: "button", hidden: true, onclick: async () => (await import("./tarifs-lot.mjs")).ouvrirDeplacerTarifs(new Set([x.id]), () => apres(null)) }, tr("Déplacer ou copier")) : null;
+  if (deplacerAilleurs) import("./corrections.mjs").then((m) => m.montrerSiDisponible(deplacerAilleurs), () => {});
   const noeud = h(
     "form",
     {
@@ -1118,6 +1152,7 @@ export function formulairePrestation(x, apres, options = {}) {
       "div",
       { class: "actions" },
       x.id && peut("partenaires.supprimer") ? h("button", { class: "danger", type: "button", onclick: () => supprimerPrestation(x, apres) }, tr("Supprimer")) : null,
+      deplacerAilleurs,
       x.id && ecrit && options.rouvrir ? h("button", { class: "secondaire", type: "button", onclick: async () => {
         // L'original est d'abord enregistré tel qu'il est à l'écran : rien de ce qu'on vient d'y taper ne se perd en ouvrant la copie.
         const copie = { ...valeursSaisies(), libelle: tr("{libelle} (copie)", { libelle: libelle.value.trim() }) };
@@ -1146,11 +1181,17 @@ async function supprimerPrestation(x, apres) {
     }
     return;
   }
-  if (!(await confirmer(tr("Supprimer définitivement « {libelle} » et son prix net ? Aucun service ne l'utilise. Cette suppression ne peut pas être annulée.", { libelle: x.libelle }), tr("Supprimer définitivement"), true))) return;
+  const { corbeilleDisponible, toastSupprime } = await import("./corrections.mjs");
+  const recuperable = await corbeilleDisponible();
+  const message = recuperable
+    ? tr("Supprimer « {libelle} » et son prix net ? Aucun service ne l'utilise. Vous pourrez le récupérer pendant 90 jours dans la corbeille des partenaires.", { libelle: x.libelle })
+    : tr("Supprimer définitivement « {libelle} » et son prix net ? Aucun service ne l'utilise. Cette suppression ne peut pas être annulée.", { libelle: x.libelle });
+  if (!(await confirmer(message, recuperable ? tr("Supprimer") : tr("Supprimer définitivement"), true))) return;
   try {
     await supprimer("prestations", x.id);
-    toast(tr("Prestation supprimée."));
     apres(null);
+    if (recuperable) toastSupprime(tr("Prestation supprimée."), x.id);
+    else toast(tr("Prestation supprimée."));
   } catch (err) {
     toast(tr("Suppression impossible : {message}", { message: err.message }), true);
   }

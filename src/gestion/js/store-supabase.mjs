@@ -599,6 +599,11 @@ export function creer(config, { client, maintenant = () => Date.now() } = {}) {
     mode: "supabase",
     // Les gestes de la fiche dossier (migrations 265 à 267) : le code se charge à l'ouverture d'une fiche, pas au démarrage.
     ...Object.fromEntries(["paiementRetirer", "paiementRetablir", "resteGarder", "resteRouvrir", "servicesAnnuler", "annulationDefaire", "annulationPrevenue", "servicesRetablir", "annexesDossier"].map((nom) => [nom, async (...a) => (await import("./store-supabase-fiche.mjs")).methodesFicheBase({ sb, verifie })[nom](...a)])),
+    // Corriger ses erreurs (migrations 340 à 343) : le catalogue est relu ensuite. L'appel garde le code SQL (fonction absente : PGRST202).
+    async rpc(nom, args) {
+      catalogueAChange = true;
+      return verifieAvecCode(await sb.rpc(nom, args));
+    },
     ecouter,
     ecouterWhatsApp,
     // L'Assistant en équipe (migration 133) : les conversations et les cartes de l'équipe en direct, sur un canal à part. Seul le nom de la
