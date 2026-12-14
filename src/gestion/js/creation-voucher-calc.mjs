@@ -330,7 +330,8 @@ export function lignesDeLOffre(offre, d, { langue = "", devise, netPrestation = 
   const avecUid = uid ? { uid } : {};
   const brutes = () => {
     if (offre.genre === "trajet") return lignesDepuisTrajet(offre.source, netTrajet(offre.source), { langue, date: d.date, adultes: d.adultes || (d.enfants ? 0 : 1), enfants: d.enfants, compagnie: "", ...avecUid });
-    const ligne = (x, qte) => ligneDepuisPrestation(x, netPrestation(x), { langue, date: d.date, qte, devise, ...avecUid });
+    const groupe = (Number(d.adultes) || 0) + (Number(d.enfants) || 0) || null;
+    const ligne = (x, qte) => ligneDepuisPrestation(x, netPrestation(x), { langue, date: d.date, qte, devise, personnes: groupe, ...avecUid });
     // Les véhicules du devis calculé par Nani (offre.vehicules, assistant-calc.mjs avecVehicules) : la ligne en prend la quantité.
     const adulte = ligne(offre.source, offre.vehicules || (offre.enfant ? d.adultes || 1 : quantiteParDefaut(offre.source.unite, d)));
     // Prix de base pour 1 ou 2 personnes, puis une ligne de supplément par personne en plus (aucune ligne à une ou deux personnes).

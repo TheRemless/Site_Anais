@@ -655,20 +655,20 @@ async function traiter(req: Request, sortie: { liberer: () => Promise<void>; net
     return p.includes("partenaires.lire") && p.includes("partenaires.nets");
   };
   const NETS_RES_AVANT_57 = "reservation_id, net_prevu, net_paye, paye_le, commission_prevue, commission_recue, commission_recue_le";
-  const PRESTATIONS_AVANT_130 = "id, famille, groupe, libelle, libelle_en, prix_vente, unite, sur_place, actif, partenaire_id, entite_id";
+  const PRESTATIONS_AVANT_130 = "id, famille, groupe, libelle, libelle_en, prix_vente, unite, sur_place, actif, partenaire_id, entite_id, saisons:details->saisons, paliers:details->paliers, enfant:details->>enfant";
   const COLONNES: Record<string, string> = {
     // entite_id : l'entreprise de chaque ligne, pour l'espace unifié (outils.js : entreprise du service, droits de la ligne). Les outils
     // ne le renvoient jamais tel quel.
     // option_de (migration 130) : les services qu'une option complète. Sans la migration, repli sur les colonnes d'avant (PRESTATIONS_AVANT_130).
     // capacite, formule, parc : trois clés de details seulement (le reste, long, ne part pas) ; elles distinguent deux lignes de même libellé.
-    prestations: "id, famille, groupe, libelle, libelle_en, prix_vente, unite, sur_place, actif, partenaire_id, entite_id, option_de, capacite:details->>capacite, formule:details->>formule, parc:details->>parc",
+    prestations: "id, famille, groupe, libelle, libelle_en, prix_vente, unite, sur_place, actif, partenaire_id, entite_id, option_de, capacite:details->>capacite, formule:details->>formule, parc:details->>parc, saisons:details->saisons, paliers:details->paliers, enfant:details->>enfant",
     trajets: "id, de, vers, mode, depart, arrivee, duree, prix_adulte, prix_enfant, bebe, periode, fenetres, actif, partenaire_id, entite_id",
     // regles : le mode de règlement du partenaire (« sur place » ou chez nous), lu par les outils, jamais renvoyé tel quel.
     // taxi_defaut : le chauffeur d'une course de Taxi, comme l'écran (la simulation des cartes).
     partenaires: "id, nom, actif, regles, entite_id, categorie, taxi_defaut",
     // Les nets et la règle de commission : vides pour qui n'a pas le droit « partenaires.nets » (RLS), et les outils ne les lisent qu'avec ce
     // droit (outils.js, voitNets). Avec lui, ils partent chez Claude (décision de Jérémy du 20.11.2026), jamais vers un client.
-    prestations_nets: "prestation_id, net, net_enfant",
+    prestations_nets: "prestation_id, net, net_enfant, saisons:details->saisons, paliers:details->paliers",
     trajets_nets: "trajet_id, net_adulte, net_enfant",
     partenaires_prives: "partenaire_id, commission_regle, commissions",
     hotels_lieux: "cle, nom, lieu, zone, localite, source_url, certitude, verifie, entite_id",

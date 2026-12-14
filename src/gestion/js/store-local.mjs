@@ -836,15 +836,17 @@ export function creer() {
     if (!["prestations", "trajets"].includes(table) || droit(apres.entite_id, "partenaires.prix")) return;
     const n = (v) => (v === null || v === undefined || v === "" ? null : Number(v));
     const enfant = (x) => n(((x && x.details) || {}).enfant);
-    const prix = table === "prestations" ? (x) => [n(x.prix_vente), enfant(x), x.unite || ""] : (x) => [n(x.prix_adulte), n(x.prix_enfant)];
-    const change = avant ? JSON.stringify(prix(avant)) !== JSON.stringify(prix(apres)) : prix(apres).slice(0, 2).some((v) => v !== null);
+    // Les prix des périodes et des paliers sont des prix de vente (migration 350).
+    const variantes = (x) => ["saisons", "paliers"].map((k) => ((x && x.details) || {})[k] ?? null);
+    const prix = table === "prestations" ? (x) => [n(x.prix_vente), enfant(x), ...variantes(x), x.unite || ""] : (x) => [n(x.prix_adulte), n(x.prix_enfant)];
+    const change = avant ? JSON.stringify(prix(avant)) !== JSON.stringify(prix(apres)) : prix(apres).slice(0, table === "prestations" ? 4 : 2).some((v) => v !== null);
     if (change) throw new Error(tr("Le prix de vente est réservé aux personnes qui ont le droit « Modifier les prix de vente ». Laissez le prix tel quel, ou demandez à l'administratrice."));
   };
 
   // Comme le déclencheur remplir_nets (migration 32) : après l'écriture d'une réservation de Secret, le net et la commission prévus suivent le tarif,
   // les personnes et les lignes de facture, sans jamais écraser une valeur saisie à la main (contrôle du 17.11.2026, D2).
   const remplirNets = (r, avant) => {
-    const suivi = suiviDeclencheur(avant, r);
+    const suivi = suiviDeclencheur(avant, r, data);
     if (!suivi) return;
     const n = data.reservations_nets.find((x) => x.reservation_id === r.id) || null;
     const excursions = (entiteId) => ((data.reglages || {})[entiteId] || {}).fonctionnement === "excursions";

@@ -26,6 +26,7 @@
 //   - Banque (banque-lecture.js, 02.12.2026) : quatre outils de LECTURE SEULE des relevés, proposés et exécutés seulement avec « banque.voir »
 //     (relu à chaque appel), sans aucun outil d'écriture ; lignes de salaire sans détail, numéros masqués, une organisation à la fois.
 import { partenaireProbable, prixDeVentePermis } from "../whatsapp/type-contact.js";
+import { tarifAu, netAu, tarifApplicable, tousLesNets, saisonsDe, paliersDe } from "../_socle/prix.js";
 import { REFUS_RECALCUL, bloquerRecalcul } from "./itineraire.js";
 import { planifierCourse, reglagesPlanning, heureValide, tempsSimule } from "./planifier.js";
 import { ENTREPRISES_UNIFIEES, entrepriseActive, entrepriseDe, entrepriseParSlug, estUnifie, marqueEntreprise, permissionsDans, permissionsOutils } from "./unifie.js";
@@ -71,6 +72,26 @@ export const cleHotel = (s) =>
   sansAccents(s)
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
+// Les périodes et les paliers d'un tarif (prix-calc.mjs) : les lignes lues par la fonction les portent en colonnes (`saisons`, `paliers`,
+// `enfant`), celles de l'écran dans `details`.
+const avecDetails = (p) => (!p || p.details || !(p.saisons || p.paliers) ? p : { ...p, details: { saisons: p.saisons, paliers: p.paliers, ...(p.enfant !== null && p.enfant !== undefined && p.enfant !== "" ? { enfant: Number(p.enfant) } : {}) } });
+export const prixDuJour = (p, quand = {}) => nombre(tarifAu(avecDetails(p), quand).prix_vente);
+// Ce que l'Assistant lit des prix d'un tarif qui change : ses périodes et ses paliers, en prix de vente. Les nets (`net`) seulement quand
+// ils sont donnés (droit « partenaires.nets »).
+export function periodesPour(p, net = null) {
+  const brut = avecDetails(p);
+  const nets = (net && (net.details || net)) || {};
+  const palier = (t, n) => ({ a_partir_de: Number(t.de), ...(nombre(t.prix) !== null ? { prix: nombre(t.prix) } : {}), ...(nombre(t.enfant) !== null ? { enfant: nombre(t.enfant) } : {}), ...(n && nombre(n.net) !== null ? { net: nombre(n.net) } : {}) });
+  const paliers = (liste, ns) => paliersDe({ paliers: liste }).map((t) => palier(t, (ns || []).find((x) => Number(x.de) === Number(t.de))));
+  const periodes = saisonsDe(brut).map((s) => {
+    const n = (nets.saisons || []).find((x) => x.id === s.id);
+    const sesPaliers = paliers(s.paliers, n && n.paliers);
+    return { nom: texte(s.nom, 60), du: s.du, au: s.au, ...(s.annuel ? { chaque_annee: true } : {}), ...(nombre(s.prix) !== null ? { prix: nombre(s.prix) } : {}), ...(nombre(s.enfant) !== null ? { enfant: nombre(s.enfant) } : {}), ...(n && nombre(n.net) !== null ? { net: nombre(n.net) } : {}), ...(sesPaliers.length ? { paliers: sesPaliers } : {}) };
+  });
+  const groupe = paliers(brut && brut.details && brut.details.paliers, nets.paliers);
+  return { ...(periodes.length ? { periodes } : {}), ...(groupe.length ? { prix_selon_le_groupe: groupe } : {}) };
+}
+const prixDesPeriodes = (l) => [...(l.periodes || []).flatMap((s) => [s.prix, s.enfant, ...(s.paliers || []).flatMap((t) => [t.prix, t.enfant])]), ...(l.prix_selon_le_groupe || []).flatMap((t) => [t.prix, t.enfant])].filter((x) => typeof x === "number" && x > 0);
 // Mêmes règles que partenaires-calc.mjs : actif, prestataire non masqué, date dans une fenêtre de circulation.
 const proposable = (x, masques) => !!x && x.actif !== false && !masques.has(x.partenaire_id);
 const disponible = (t, date) => {
@@ -819,6 +840,8 @@ export async function chercherCatalogue(e, ctx) {
           famille: p.famille,
           prix_vente: nombre(p.prix_vente),
           unite: texte(p.unite, 20),
+          // Prix par période ou selon le groupe : « prix_vente » est le prix habituel, hors période.
+          ...periodesPour(p, voitNets(ctx, p.entite_id) ? n : null),
           ...precisionsDe(p, noms),
           ...(reco.has(p.id) ? { recommande: true } : {}),
           ...(ligneDeZoneLanta(p) ? { depuis_koh_lanta: true } : {}),
@@ -842,7 +865,7 @@ export async function chercherCatalogue(e, ctx) {
   }
   // Recommandés d'abord, puis par libellé : le même catalogue donne toujours le même résultat.
   lignes.sort((a, b) => (b.recommande ? 1 : 0) - (a.recommande ? 1 : 0) || String(a.libelle || a.trajet).localeCompare(String(b.libelle || b.trajet)));
-  const prixVus = lignes.flatMap((l) => [l.prix_vente, l.prix_adulte, l.prix_enfant, ...(l.options || []).map((o) => o.prix_vente)]).filter((x) => x !== null && x !== undefined);
+  const prixVus = lignes.flatMap((l) => [l.prix_vente, l.prix_adulte, l.prix_enfant, ...prixDesPeriodes(l), ...(l.options || []).map((o) => o.prix_vente)]).filter((x) => x !== null && x !== undefined);
   const trouves = partenairesTrouves(partenaires, prestations, trajets, mots, ctx);
   // Plusieurs lignes de même libellé et de même groupe qui ne diffèrent que par la capacité : le nombre de personnes choisit la ligne.
   const memeLibelle = new Map();
@@ -854,7 +877,9 @@ export async function chercherCatalogue(e, ctx) {
     parCapacite ? "Des lignes de même libellé ne diffèrent que par leur capacité : prends celle dont « capacite » contient le nombre de personnes (adultes + enfants) et dis laquelle tu prends." : "",
     trouves.some((x) => x.sans_tarif) ? "Un partenaire nommé n'a aucun tarif : dis-le, propose la ligne la plus proche d'un autre partenaire, garde le partenaire voulu dans note_interne et propose d'importer sa grille de prix." : "",
   ].filter(Boolean).join(" ");
-  return { resultat: { nombre: lignes.length, lignes: lignes.slice(0, 30), ...(lignes.length > 30 ? { tronque: true } : {}), ...(trouves.length ? { partenaires: trouves } : {}), ...(conseil ? { conseil } : {}) }, prix: prixVus };
+  // La règle des prix qui changent n'est dite que quand un tarif rendu en a : sans période ni palier, rien ne change.
+  const regle = lignes.slice(0, 30).some((l) => l.periodes || l.prix_selon_le_groupe) ? { regle_des_prix: "Un tarif avec « periodes » change avec la date du service : le prix est celui de la période qui contient cette date, sinon « prix_vente ». « prix_selon_le_groupe » remplace le prix à partir de ce nombre de personnes. Sans date connue, dis que le prix dépend de la date." } : {};
+  return { resultat: { nombre: lignes.length, lignes: lignes.slice(0, 30), ...(lignes.length > 30 ? { tronque: true } : {}), ...regle, ...(trouves.length ? { partenaires: trouves } : {}), ...(conseil ? { conseil } : {}) }, prix: prixVus };
 }
 
 // ---- Horaires des trajets --------------------------------------------------------------------------------------------------------
@@ -1323,10 +1348,11 @@ export async function netsPourControle(db, ids = []) {
     }
     return lignes;
   };
-  const [p, t] = await Promise.all([toutes("prestations_nets", "prestation_id, net, net_enfant"), toutes("trajets_nets", "trajet_id, net_adulte, net_enfant")]);
+  const [p, t] = await Promise.all([toutes("prestations_nets", "prestation_id, net, net_enfant, saisons:details->saisons, paliers:details->paliers"), toutes("trajets_nets", "trajet_id, net_adulte, net_enfant")]);
   const positif = (v) => v !== null && v !== undefined && Number(v) > 0;
-  // `genre` : le net adulte (ou unique) ou enfant, pour calculer le net d'un service (prix_sous_net).
-  for (const n of p) for (const [v, genre] of [[n.net, "adulte"], [n.net_enfant, "enfant"]]) if (positif(v)) s.push({ montant: Number(v), prestation_id: n.prestation_id || null, genre });
+  // `genre` : le net adulte (ou unique) ou enfant, pour calculer le net d'un service (prix_sous_net). Les nets des périodes et des paliers
+  // sont des nets comme les autres : `saison` et `de` disent quand ils valent.
+  for (const n of p) for (const x of tousLesNets(n)) s.push({ montant: x.montant, prestation_id: n.prestation_id || null, genre: x.genre, ...(x.saison ? { saison: x.saison } : {}), ...(x.de ? { de: x.de } : {}) });
   for (const n of t) for (const [v, genre] of [[n.net_adulte, "adulte"], [n.net_enfant, "enfant"]]) if (positif(v)) s.push({ montant: Number(v), trajet_id: n.trajet_id || null, genre });
   return { nets: s, erreur };
 }
@@ -1381,7 +1407,10 @@ const CLES_PRIX_SERVICE = ["prix_vente", "prix_adulte", "prix_enfant"];
 export function collecterPrixServices(v, set = new Set()) {
   if (Array.isArray(v)) v.forEach((x) => collecterPrixServices(x, set));
   else if (v && typeof v === "object") {
-    if (typeof v.ref === "string" && REF_SERVICE.test(v.ref) && v.prix_client_non_corrige !== true) for (const k of CLES_PRIX_SERVICE) if (typeof v[k] === "number" && v[k] > 0) set.add(v[k]);
+    if (typeof v.ref === "string" && REF_SERVICE.test(v.ref) && v.prix_client_non_corrige !== true) {
+      for (const k of CLES_PRIX_SERVICE) if (typeof v[k] === "number" && v[k] > 0) set.add(v[k]);
+      for (const x of prixDesPeriodes(v)) set.add(x);
+    }
     for (const x of Object.values(v)) if (x && typeof x === "object") collecterPrixServices(x, set);
   }
   return set;
@@ -1726,17 +1755,29 @@ async function serviceDepuis(s, ctx, tapes, entiteDossier = null, memo = {}) {
   // Le prix du catalogue pour ce service. Mêmes quantités que l'outil (partenaires-calc.mjs, quantiteParDefaut) : par personne, par adulte,
   // par enfant, sinon une fois.
   const qte = p ? (p.unite === "pp" ? adultes + enfants : p.unite === "ad" ? adultes : p.unite === "ch" ? enfants : 1) || 1 : 1;
+  // La date du service et le groupe choisissent la période et le palier du tarif.
+  const quand = { date: dateValide(s.date) ? s.date : "", personnes: pers || null };
+  const prixLigne = p ? prixDuJour(p, quand) : null;
   const prixCatalogue =
-    p && nombre(p.prix_vente) !== null
-      ? Number(p.prix_vente) * qte
+    p && prixLigne !== null
+      ? prixLigne * qte
       : t && nombre(t.prix_adulte) !== null
         ? Number(t.prix_adulte) * Math.max(1, adultes) + (enfants && nombre(t.prix_enfant) !== null ? Number(t.prix_enfant) * enfants : 0)
         : null;
   // Le net du service, mêmes quantités (memo.nets, lus avec la clé de service ; jamais rendus). Inconnu : null.
   // Le plus haut net du service, toutes lignes confondues (revue de la PR 307).
+  const applique = p ? tarifApplicable(avecDetails(p), quand) : null;
   const netDe = (id, genre) => {
-    const v = (Array.isArray(memo.nets) ? memo.nets : []).filter((x) => x && (x.prestation_id === id || x.trajet_id === id) && x.genre === genre).map((x) => Number(x.montant)).filter((x) => x > 0);
-    return v.length ? Math.max(...v) : null;
+    const tous = (Array.isArray(memo.nets) ? memo.nets : []).filter((x) => x && (x.prestation_id === id || x.trajet_id === id) && x.genre === genre && Number(x.montant) > 0);
+    // Du plus précis au net habituel : la période et son palier, la période, le palier habituel, puis le net sans condition.
+    const sa = applique && applique.saison ? applique.saison.id : "";
+    const de = applique && applique.palier ? applique.palier.de : 0;
+    const rangs = [sa && applique.palier && applique.palier.saison ? [sa, de] : null, sa ? [sa, 0] : null, de && !applique.palier.saison ? ["", de] : null, ["", 0]].filter(Boolean);
+    for (const [s2, d2] of rangs) {
+      const v = tous.filter((x) => (x.saison || "") === s2 && (x.de || 0) === d2).map((x) => Number(x.montant));
+      if (v.length) return Math.max(...v);
+    }
+    return null;
   };
   const netService = p && netDe(p.id, "adulte") !== null ? netDe(p.id, "adulte") * qte : t && netDe(t.id, "adulte") !== null ? netDe(t.id, "adulte") * Math.max(1, adultes) + (enfants && netDe(t.id, "enfant") !== null ? netDe(t.id, "enfant") * enfants : 0) : null;
   let catalogueAffiche = null;
@@ -1819,7 +1860,7 @@ async function serviceDepuis(s, ctx, tapes, entiteDossier = null, memo = {}) {
   if (exiges.dropoff && !lieux.vers) avert.push("dropoff_a_verifier");
   // Une option prise comme service à part (26.11.2026) : la carte le dit, l'option se met dans le service qu'elle complète.
   if (p && estOptionCatalogue(p)) avert.push("option_seule");
-  const options = p ? optionsDeCarte(s, p, prestations, { adultes, enfants, tapes, memo, avert, voitNetsTous: voitTousLesNets(ctx) }) : [];
+  const options = p ? optionsDeCarte(s, p, prestations, { adultes, enfants, date: quand.date, tapes, memo, avert, voitNetsTous: voitTousLesNets(ctx) }) : [];
   return {
     texte: texte(s.texte, 160),
     offre: p ? { genre: "prestation", id: p.id } : t ? { genre: "trajet", id: t.id } : null,
@@ -1895,7 +1936,7 @@ async function decisionsDeLaCarte(s, { p, t, ctx, entreprise, avert }) {
 // Les options demandées pour un service du catalogue (26.11.2026). Seules les options de CE tarif sont gardées (une autre référence :
 // « option_inconnue »). Le prix : celui tapé dans la conversation (mêmes sources que le prix du service : tapé par la personne, jamais un net),
 // sinon celui du catalogue pour les personnes du service (par personne : adultes + enfants, sinon une fois).
-export function optionsDeCarte(s, p, prestations, { adultes = 0, enfants = 0, tapes = new Set(), memo = {}, avert = [], voitNetsTous = false } = {}) {
+export function optionsDeCarte(s, p, prestations, { adultes = 0, enfants = 0, date = "", tapes = new Set(), memo = {}, avert = [], voitNetsTous = false } = {}) {
   const demandees = Array.isArray(s.options) ? s.options.slice(0, 10) : [];
   const out = [];
   for (const o of demandees) {
@@ -1907,7 +1948,8 @@ export function optionsDeCarte(s, p, prestations, { adultes = 0, enfants = 0, ta
     }
     if (out.some((y) => y.offre.id === x.id)) continue;
     const qte = ["pp", "ad"].includes(x.unite) ? Math.max(1, adultes + enfants) : 1;
-    const catalogue = nombre(x.prix_vente) !== null ? Math.round(Number(x.prix_vente) * qte * 100) / 100 : null;
+    const unitaire = prixDuJour(x, { date, personnes: adultes + enfants || null });
+    const catalogue = unitaire !== null ? Math.round(unitaire * qte * 100) / 100 : null;
     const saisi = nombre(String((o && o.prix_saisi) || "").replace(/[ ,']/g, ""));
     const interdit = saisi !== null && ((memo.internes instanceof Set && memo.internes.has(saisi)) || netsDuControle(memo).bloquants.has(saisi));
     const parLaPersonne = saisi !== null && annonceParLaPersonne(memo, saisi);
@@ -2412,7 +2454,7 @@ export async function proposer(nom, e, ctx, memo) {
       if (!p) return { erreur: "option_sans_service_du_catalogue" };
       const avertOption = [];
       const pers = r.personnes || {};
-      const [option] = optionsDeCarte({ options: [{ ref: refOption, prix_saisi: prixTexte }] }, p, await ctx.charger("prestations"), { adultes: entier(pers.adultes), enfants: entier(pers.enfants), tapes, memo, avert: avertOption });
+      const [option] = optionsDeCarte({ options: [{ ref: refOption, prix_saisi: prixTexte }] }, p, await ctx.charger("prestations"), { adultes: entier(pers.adultes), enfants: entier(pers.enfants), date: r.date_service || "", tapes, memo, avert: avertOption });
       if (!option) return { erreur: "option_inconnue" };
       const ent = entrepriseDe(ctx, r.entite_id);
       const valeurOption = `+ ${option.libelle}${option.prix !== null ? ` · ${option.prix}` : ""}`;
@@ -2789,6 +2831,12 @@ export function memoDepuis(messages = [], { signer = false, prestataires = [], e
       else if (k === "ref" && typeof x === "string" && REF_SERVICE.test(x)) {
         memo.refs.add(x);
         if (v.prix_client_non_corrige !== true) for (const c of CLES_PRIX_SERVICE) if (typeof v[c] === "number" && v[c] > 0) memo.prixServices.add(v[c]);
+        if (v.prix_client_non_corrige !== true) for (const n of prixDesPeriodes(v)) memo.prixServices.add(n);
+      }
+      // Les prix des périodes et des paliers d'un tarif lu sont des prix du catalogue, prix enfant compris.
+      else if ((k === "periodes" || k === "prix_selon_le_groupe") && Array.isArray(x)) {
+        for (const n of prixDesPeriodes({ [k]: x })) memo.prix.add(n);
+        x.forEach(parcourir);
       }
       // Un numéro de vol rendu par lire_dossier (déjà noté sur une réservation) est une source pour le champ « vol » d'une carte.
       else if (k === "vol" && typeof x === "string" && numeroVol(x)) (memo.volsLus || (memo.volsLus = [])).push(x);

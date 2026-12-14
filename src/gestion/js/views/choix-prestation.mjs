@@ -13,6 +13,8 @@ import { prestationEnfant } from "../demande-base.mjs";
 import { appliquerModeParDefaut, modeParDefaut, MODELES_VOUCHER, SANS_VOUCHER, TITRES_VOUCHER, typeVoucherDeduit } from "../operations-calc.mjs";
 import { tr, pluriel, N_ } from "../i18n.mjs";
 import { boutonsUnite } from "./unite-tarif.mjs";
+import { tarifAu, saisonsDe } from "../prix-calc.mjs";
+import { agesDuTarif, texteAges, mentionDuJour } from "../tarif-infos-calc.mjs";
 
 // `sansCompagnie` : le nom de la compagnie n'est pas répété dans le libellé des trajets (facture de Secret).
 // `dossierId` : le dossier auquel on ajoute ; la date et les personnes de son dernier service sont reprises, et le choix des personnes suit.
@@ -34,6 +36,9 @@ export function choisirPrestation({ langue = "", devise = "THB", onAjout, sansCo
   const recents = (cle) => (cache[cle] ||= [...new Set(etat.db.reservations.filter((r) => r[cle]).sort((a, b) => (b.created_at || "").localeCompare(a.created_at || "")).map((r) => r[cle]))].slice(0, 5));
   let ajoutes = 0;
   const date = h("input", { id: "cp-date", type: "date", value: ctx.date, onchange: () => dessiner() });
+  // Le prix affiché et ajouté est celui de la date du service et du groupe (périodes et paliers du tarif).
+  const groupe = () => (Math.max(0, Number(ctx.adultes) || 0) + Math.max(0, Number(ctx.enfants) || 0)) || null;
+  const quand = () => ({ date: date.value, personnes: groupe() });
   const q = h("input", { id: "cp-q", type: "search", placeholder: modeTaxi() ? tr("Aéroport, quai, plage…") : tr("Île, excursion, transfert, compagnie…"), autocomplete: "off", oninput: () => dessiner() });
   const liste = h("ul", { class: "choix-liste" });
   const compte = h("p", { class: "aide" });
@@ -55,13 +60,15 @@ export function choisirPrestation({ langue = "", devise = "THB", onAjout, sansCo
   };
   const lignesPrestation = (x, quantite) => avecParticipants(lignesTarif(x, quantite), x, quantite);
   const lignesTarif = (x, quantite) => {
-    const adulte = ligneDepuisPrestation(x, netPrestation(x), { langue, date: date.value, qte: quantite, devise });
-    const e = ["pp", "ad"].includes(x.unite) && ctx.enfants > 0 && quantite === qteDefaut(x) ? prestationEnfant(x, etat.db.prestations) : null;
+    // Une quantité par personne changée à la main dit le groupe.
+    const personnes = x.unite === "pp" && (quantite !== qteDefaut(x) || !groupe()) ? quantite : groupe();
+    const adulte = ligneDepuisPrestation(x, netPrestation(x), { langue, date: date.value, qte: quantite, devise, personnes });
+    const e = ["pp", "ad"].includes(x.unite) && ctx.enfants > 0 && quantite === qteDefaut(x) ? prestationEnfant(x, etat.db.prestations, quand()) : null;
     // Tarif par adulte sans prix enfant : les enfants ne sont pas facturés. On le dit, sans bloquer (offert ou gratuit chez le partenaire, c'est possible).
     if (x.unite === "ad" && ctx.enfants > 0 && quantite === qteDefaut(x) && (!e || sansPrix(e.prix_vente)) && !x.sur_place) toast(tr("Tarif par adulte sans prix enfant : les enfants ne sont pas facturés. Ajoutez le prix enfant dans la fiche de la prestation si besoin."), true);
     if (!e || sansPrix(e.prix_vente)) return [adulte];
-    const adultes = ligneDepuisPrestation(x, netPrestation(x), { langue, date: date.value, qte: Math.max(1, ctx.adultes), devise });
-    const enfant = ligneDepuisPrestation(e, netPrestation(e), { langue, date: date.value, qte: ctx.enfants, devise });
+    const adultes = ligneDepuisPrestation(x, netPrestation(x), { langue, date: date.value, qte: Math.max(1, ctx.adultes), devise, personnes });
+    const enfant = ligneDepuisPrestation(e, netPrestation(e), { langue, date: date.value, qte: ctx.enfants, devise, personnes });
     return [adultes, { ...enfant, libelle: `${adultes.libelle}, ${langue === "en" ? "child" : "enfant"}`, intro: `(${langue === "en" ? "per child" : "par enfant"})` }];
   };
   // Le mode de règlement de l'option : exactement celui de son service (absent s'il est absent).
@@ -209,8 +216,14 @@ export function choisirPrestation({ langue = "", devise = "THB", onAjout, sansCo
   const etatOption = (x, o) => {
     if (!choixOptions.has(x.id)) choixOptions.set(x.id, new Map());
     const m = choixOptions.get(x.id);
-    if (!m.has(o.id)) m.set(o.id, { coche: false, prix: o.prix_vente === null || o.prix_vente === undefined ? "" : String(arrondi(Number(o.prix_vente))) });
-    return m.get(o.id);
+    if (!m.has(o.id)) m.set(o.id, { coche: false, prix: "", tape: false });
+    const st = m.get(o.id);
+    // Tant qu'on n'a pas tapé son prix, l'option suit le prix de la date.
+    if (!st.tape) {
+      const v = tarifAu(o, quand()).prix_vente;
+      st.prix = v === null || v === undefined ? "" : String(arrondi(Number(v)));
+    }
+    return st;
   };
   const ajouterTarif = (x) => {
     const quantite = quantiteTarif(x);
@@ -225,7 +238,7 @@ export function choisirPrestation({ langue = "", devise = "THB", onAjout, sansCo
       if (champO && lu.erreur !== "vide") refuserMontant(champO, refusMontant(lu.erreur));
       return toast(tr("Indiquez le prix de l'option « {nom} », 0 si elle est offerte.", { nom: o.libelle }), true), false;
     }
-    const lignesOptions = parent ? choisies.map((o) => ligneOption(o, parent, netPrestation(o), { langue, unitaire: lireMontant(etatOption(x, o).prix).valeur })) : [];
+    const lignesOptions = parent ? choisies.map((o) => ligneOption(o, parent, netPrestation(o), { langue, unitaire: lireMontant(etatOption(x, o).prix).valeur, personnes: { adultes: ctx.adultes, enfants: ctx.enfants } })) : [];
     ajoute([...lignes, ...lignesOptions], x.sur_place ? tr("Note sur les frais de parc") : choisies.length ? `${x.libelle} + ${choisies.map((o) => o.libelle).join(" + ")}` : x.libelle);
     choixOptions.delete(x.id);
     qteTarif.delete(x.id);
@@ -249,6 +262,7 @@ export function choisirPrestation({ langue = "", devise = "THB", onAjout, sansCo
     const d = x.details || {};
     const options = optionsDu(x);
     const ouvert = deplie === x.id;
+    const mention = mentionDuJour(x, quand());
     const tete = h(
       "button",
       {
@@ -263,8 +277,8 @@ export function choisirPrestation({ langue = "", devise = "THB", onAjout, sansCo
           if (!ouvert) montrerRangee();
         },
       },
-      h("span", { class: "choix-texte" }, h("strong", null, x.libelle), h("span", null, [nomPartenaire(x.partenaire_id), x.groupe, d.horaires || d.capacite || d.duree].filter(Boolean).join(" · ")), options.length ? h("span", { class: "choix-options-nb" }, pluriel(options.length, N_("{n} option"), N_("{n} options"))) : null),
-      h("span", { class: "choix-prix" }, h("strong", null, prix(x.prix_vente)), h("span", null, x.sur_place ? tr("à payer sur place") : libelleUnite(x.unite)))
+      h("span", { class: "choix-texte" }, h("strong", null, x.libelle), h("span", null, [nomPartenaire(x.partenaire_id), x.groupe, d.horaires || d.capacite || d.duree].filter(Boolean).join(" · ")), texteAges(agesDuTarif(x, partenaireDe(x.partenaire_id))) ? h("span", null, texteAges(agesDuTarif(x, partenaireDe(x.partenaire_id)))) : null, mention ? h("span", { class: "choix-options-nb" }, mention) : saisonsDe(x).length && !date.value ? h("span", { class: "choix-options-nb" }, tr("Le prix change avec la saison : choisissez la date")) : null, options.length ? h("span", { class: "choix-options-nb" }, pluriel(options.length, N_("{n} option"), N_("{n} options"))) : null),
+      h("span", { class: "choix-prix" }, h("strong", null, prix(tarifAu(x, quand()).prix_vente)), h("span", null, x.sur_place ? tr("à payer sur place") : libelleUnite(x.unite)))
     );
     if (!ouvert) return h("li", { class: "choix" }, tete);
     const nb = (Number(ctx.adultes) || 0) + (Number(ctx.enfants) || 0);
@@ -279,7 +293,7 @@ export function choisirPrestation({ langue = "", devise = "THB", onAjout, sansCo
             const st = etatOption(x, o);
             const coche = h("input", { type: "checkbox", id: `cp-oc-${x.id}-${o.id}`, checked: st.coche, "aria-label": tr("Option {nom}", { nom: o.libelle }), onchange: (e) => ((st.coche = e.target.checked), touches.add(x.id)) });
             // Un prix changé à la main coche l'option : on ne tape pas un prix pour une option qu'on ne prend pas.
-            const prixO = entreeMontant({ class: "cp-option-prix", id: `cp-o-${x.id}-${o.id}`, value: st.prix, "aria-label": tr("Prix de l'option {nom}", { nom: o.libelle }), oninput: (e) => ((st.prix = e.target.value), (st.coche = true), (coche.checked = true), touches.add(x.id)) });
+            const prixO = entreeMontant({ class: "cp-option-prix", id: `cp-o-${x.id}-${o.id}`, value: st.prix, "aria-label": tr("Prix de l'option {nom}", { nom: o.libelle }), oninput: (e) => ((st.prix = e.target.value), (st.tape = true), (st.coche = true), (coche.checked = true), touches.add(x.id)) });
             const blocPrix = h("span", { class: "montant-bloc" }, prixO);
             montrerCompris(prixO, devise, lireMontant);
             return h("label", { class: "cp-option", for: `cp-oc-${x.id}-${o.id}` }, coche, h("span", { class: "cp-option-nom" }, h("strong", null, o.libelle)), h("span", { class: "cp-option-prix-bloc" }, "+", blocPrix, h("span", null, libelleUnite(o.unite))));

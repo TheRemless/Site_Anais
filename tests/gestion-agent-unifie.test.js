@@ -358,7 +358,8 @@ test("revue 6 : la boîte WhatsApp ne charge aucun net pour les outils, seulemen
   }
   const outilsSrc = readFileSync(new URL("../supabase/functions/agent/outils.js", import.meta.url), "utf8");
   assert.match(outilsSrc, /export async function netsPourControle\(db, ids = \[\]\)/);
-  assert.match(outilsSrc, /toutes\("prestations_nets", "prestation_id, net, net_enfant"\), toutes\("trajets_nets", "trajet_id, net_adulte, net_enfant"\)/);
+  // Les nets des périodes et des paliers (14.12.2026) sont lus au même endroit, pour le même contrôle.
+  assert.match(outilsSrc, /toutes\("prestations_nets", "prestation_id, net, net_enfant, saisons:details->saisons, paliers:details->paliers"\), toutes\("trajets_nets", "trajet_id, net_adulte, net_enfant"\)/);
   // Pourquoi : avec des nets chargés, le drapeau « recommande » viendrait d'eux même sans droit ; sans eux, aucun drapeau.
   const deux = [donnees.prestations[0], { ...donnees.prestations[0], id: "a9000000-0000-4000-8000-000000000009", prix_vente: 1500 }];
   const nets = [{ prestation_id: deux[0].id, net: 1100 }, { prestation_id: deux[1].id, net: 900 }];

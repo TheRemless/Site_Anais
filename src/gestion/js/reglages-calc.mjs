@@ -31,6 +31,7 @@ const GROUPES = {
   catalogue: N_("Genres de service"),
   automatismes: N_("Mes automatismes"),
   automatismes_integres: N_("Rappels automatiques"),
+  champs_fiches: N_("Champs des fiches"),
 };
 export const nomGroupe = (cle) => GROUPES[cle] || cle;
 

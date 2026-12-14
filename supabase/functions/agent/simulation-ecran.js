@@ -6,7 +6,7 @@ var INVISIBLES = "[\\u00ad\\u200b-\\u200f\\u202a-\\u202e\\u2060-\\u206f\\ufeff]"
 var RE_INVISIBLES = new RegExp(INVISIBLES, "g");
 var D = "(^|[^a-z0-9])";
 var F = "($|[^a-z0-9])";
-var mots = (liste) => `${D}(${liste.join("|")})${F}`;
+var mots = (liste2) => `${D}(${liste2.join("|")})${F}`;
 var MOIS = "janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre|january|february|march|april|may|june|july|august|september|october|november|december";
 var CHIFFRE_EN_LETTRES = "zero|un|deux|trois|quatre|cinq|six|sept|huit|neuf|one|two|three|four|five|seven|eight|nine";
 var MOTIFS = {
@@ -240,7 +240,7 @@ var MESSAGES_DEFAUT = [
   { id: "annulation-th", pour: "partenaire", cle: "annulation", titre: "ยกเลิกการจอง (à relire)", langue: "th", corps: "สวัสดีค่ะ {partenaire}\n\nขอยกเลิกการจอง {reference} ค่ะ: {prestation} วันที่ {date} ลูกค้า {client}\nขออภัยในความไม่สะดวกนะคะ ขอบคุณค่ะ" }
 ];
 var FIN_SANS_SIGNATURE = { "rappel-en": "!", "avis-en": "!" };
-var sansSignature = (liste) => liste.map((m) => m.langue === "en" && m.pour === "client" && /\n\{entreprise\}$/.test(m.corps) ? { ...m, corps: m.corps.replace(/(,?)\n\{entreprise\}$/, (_, virgule) => virgule ? FIN_SANS_SIGNATURE[m.id] || "." : "") } : m);
+var sansSignature = (liste2) => liste2.map((m) => m.langue === "en" && m.pour === "client" && /\n\{entreprise\}$/.test(m.corps) ? { ...m, corps: m.corps.replace(/(,?)\n\{entreprise\}$/, (_, virgule) => virgule ? FIN_SANS_SIGNATURE[m.id] || "." : "") } : m);
 var thaiAllume = (reglages) => !!(reglages && reglages.options && reglages.options.thai === true);
 var VOUCHER_DEPART = { merci: "Thank you for booking with {entreprise}!\nWe wish you a wonderful day.", merci_transfert: "Thank you for booking with {entreprise}!\nWe wish you a wonderful journey.", note_transfert: "Your driver will be waiting for you at the meeting point.\nIf your plan changes, please let us know as soon as possible." };
 var DEPART_LANGUE = {
@@ -694,6 +694,90 @@ function montantDuContexte(n, devise, ctx, { apres = false, centimes = false } =
 var LOCALE_DES_EMIS = contexteHistorique().locale;
 var LOCALES_PROPOSEES = Object.freeze([...new Set(Object.values(PAYS2).flatMap((p) => p.locales))].sort());
 
+// src/gestion/js/prix-calc.mjs
+var nombrePrix = (v) => v === null || v === void 0 || v === "" || !Number.isFinite(Number(v)) ? null : Number(v);
+var liste = (v) => Array.isArray(v) ? v : [];
+var DATE_ISO = /^\d{4}-\d{2}-\d{2}$/;
+var JOUR = 864e5;
+var saisonsDe = (p) => liste(p && p.details && p.details.saisons).filter((s) => s && typeof s.du === "string" && typeof s.au === "string" && s.du && s.au);
+var paliersDe = (x) => liste(x && x.paliers).filter((t) => t && Number(t.de) >= 1);
+var aDesVariantes = (p) => !!p && (saisonsDe(p).length > 0 || paliersDe(p.details).length > 0);
+function saisonContient(s, date) {
+  if (!DATE_ISO.test(date || "")) return false;
+  if (!s.annuel) return date >= s.du && date <= s.au;
+  const md = date.slice(5);
+  const du = s.du.slice(-5);
+  const fin = s.au.slice(-5);
+  const au = fin === "02-28" ? "02-29" : fin;
+  return du <= au ? md >= du && md <= au : md >= du || md <= au;
+}
+function joursDeSaison(s) {
+  const t = (d) => Date.parse(`${d}T00:00:00Z`);
+  const n = s.annuel ? (Math.round((t(`2000-${s.au.slice(-5)}`) - t(`2000-${s.du.slice(-5)}`)) / JOUR) + 366) % 366 + 1 : Math.round((t(s.au) - t(s.du)) / JOUR) + 1;
+  return Number.isFinite(n) ? n : 1e5;
+}
+function saisonApplicable(saisons, date) {
+  let meilleure = null;
+  let rang = null;
+  for (const s of liste(saisons)) {
+    if (!s || !s.du || !s.au || !saisonContient(s, date)) continue;
+    const r = [s.annuel ? 1 : 0, joursDeSaison(s)];
+    if (!rang || r[0] < rang[0] || r[0] === rang[0] && r[1] < rang[1]) meilleure = s, rang = r;
+  }
+  return meilleure;
+}
+function palierApplicable(paliers, personnes) {
+  const n = nombrePrix(personnes);
+  if (n === null) return null;
+  let meilleur = null;
+  for (const t of liste(paliers)) if (t && Number(t.de) >= 1 && Number(t.de) <= n && (!meilleur || Number(t.de) > Number(meilleur.de))) meilleur = t;
+  return meilleur;
+}
+function tarifApplicable(p, { date = "", personnes = null } = {}) {
+  const d = p && p.details || {};
+  const s = saisonApplicable(saisonsDe(p), date || "");
+  const n = nombrePrix(personnes);
+  const deSaison = s ? paliersDe(s) : [];
+  const paliers = deSaison.length ? deSaison : s && nombrePrix(s.prix) !== null ? [] : paliersDe(d);
+  const t = palierApplicable(paliers, n);
+  return {
+    date: date || "",
+    personnes: n,
+    saison: s ? { id: s.id, nom: s.nom || "", du: s.du, au: s.au, annuel: !!s.annuel } : null,
+    palier: t ? { de: Number(t.de), saison: deSaison.length > 0 } : null,
+    prix: nombrePrix(t && t.prix) ?? nombrePrix(s && s.prix) ?? nombrePrix(p && p.prix_vente),
+    enfant: nombrePrix(t && t.enfant) ?? nombrePrix(s && s.enfant) ?? nombrePrix(d.enfant)
+  };
+}
+function tarifAu(p, { date = "", personnes = null } = {}) {
+  if (!p) return p;
+  const brut2 = p.tarif_brut || p;
+  if (!aDesVariantes(brut2)) return p;
+  const avant = p.tarif_applique || {};
+  const a = tarifApplicable(brut2, { date: date || avant.date || "", personnes: personnes ?? avant.personnes ?? null });
+  if (p.enfant_de) return { ...p, prix_vente: a.enfant, tarif_brut: brut2, tarif_applique: a };
+  if (!a.saison && !a.palier) return brut2;
+  const details = { ...brut2.details };
+  if (a.enfant === null) delete details.enfant;
+  else details.enfant = a.enfant;
+  return { ...brut2, prix_vente: a.prix, details, tarif_brut: brut2, tarif_applique: a };
+}
+var netsVariante = (a, netRow) => {
+  const d = netRow.details || {};
+  const sN = a.saison ? liste(d.saisons).find((x) => x && x.id === a.saison.id) || null : null;
+  const tN = a.palier ? liste(a.palier.saison ? sN && sN.paliers : d.paliers).find((x) => x && Number(x.de) === a.palier.de) || null : null;
+  const choisir = (k) => a.palier && a.palier.saison ? nombrePrix(tN && tN[k]) ?? nombrePrix(sN && sN[k]) ?? nombrePrix(netRow[k]) : nombrePrix(sN && sN[k]) ?? nombrePrix(tN && tN[k]) ?? nombrePrix(netRow[k]);
+  return { ...netRow, net: choisir("net"), net_enfant: choisir("net_enfant") };
+};
+function netAu(p, net, { date = "", personnes = null } = {}) {
+  if (!p || !net) return net;
+  const brut2 = p.tarif_brut || p;
+  if (!aDesVariantes(brut2)) return net;
+  const avant = p.tarif_applique || {};
+  const a = tarifApplicable(brut2, { date: date || avant.date || "", personnes: personnes ?? avant.personnes ?? null });
+  return a.saison || a.palier ? netsVariante(a, net) : net;
+}
+
 // src/gestion/js/partenaires-calc.mjs
 var contextePartenaires = () => contexteHistorique();
 var FAMILLES = [
@@ -872,8 +956,11 @@ function noteSurPlace(x, langue2 = "", devise = "THB") {
 }
 var valeur = (v) => v !== null && v !== void 0 && v !== "" ? Number(v) : null;
 var netDeLigne = (x, net) => !net ? null : x && x.enfant_de ? valeur(net.net_enfant) : valeur(net.net);
-function ligneDepuisPrestation(x, net, { langue: langue2 = "", date = "", qte = 1, devise = "THB", uid = nouvelId } = {}) {
+function ligneDepuisPrestation(tarif, netTarif, { langue: langue2 = "", date = "", qte = 1, devise = "THB", uid = nouvelId, personnes = null } = {}) {
   const en = langue2 === "en";
+  const quand = { date, personnes: personnes ?? (tarif.unite === "pp" ? Number(qte) || null : null) };
+  const net = netAu(tarif, netTarif, quand);
+  const x = tarifAu(tarif, quand);
   const base = { id: uid(), intro: "", puces: [], unite: null, qte: null, montant: null, pct: null, prestation_id: x.id, partenaire_id: x.partenaire_id || null, date_service: date || null };
   if (x.sur_place) return { ...base, kind: "texte", libelle: noteSurPlace(x, langue2, devise), sur_place: true };
   const offert = x.prix_vente !== null && x.prix_vente !== void 0 && x.prix_vente !== "" && Number(x.prix_vente) === 0 ? { offert: true } : {};
@@ -1838,15 +1925,22 @@ var prixEnfantDe = (p) => {
   const v = p && p.details ? p.details.enfant : null;
   return v !== null && v !== void 0 && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null;
 };
-function prestationEnfant(p, prestations = []) {
-  if (!["pp", "ad"].includes(p.unite)) return null;
-  const prix = prixEnfantDe(p);
-  if (prix !== null && !p.sur_place) return { ...p, unite: "ch", prix_vente: prix, enfant_de: p.id };
-  return prestationEnfantSeparee(p, prestations);
+function prestationEnfant(p, prestations = [], quand = {}) {
+  const jour = tarifAu(p, quand);
+  if (!["pp", "ad"].includes(jour.unite)) return null;
+  const prix = prixEnfantDe(jour);
+  if (prix !== null && !jour.sur_place) return { ...jour, unite: "ch", prix_vente: prix, enfant_de: p.id };
+  const separee = prestationEnfantSeparee(jour, prestations);
+  return separee ? tarifAu(separee, quand) : null;
 }
 function prestationEnfantSeparee(p, prestations = []) {
   if (!["pp", "ad"].includes(p.unite)) return null;
   return prestations.find((q) => q.id !== p.id && q.actif !== false && q.unite === "ch" && q.partenaire_id === p.partenaire_id && q.famille === p.famille && (q.groupe || "") === (p.groupe || "") && nomCourt(q.libelle) === nomCourt(p.libelle)) || null;
+}
+function prestationSupplement(p, prestations = []) {
+  if (p.unite !== "grp") return null;
+  const memes = prestations.filter((q) => q.id !== p.id && q.actif !== false && q.unite === "sup" && q.partenaire_id === p.partenaire_id && q.famille === p.famille && (q.groupe || "") === (p.groupe || ""));
+  return memes.find((q) => nomCourt(q.libelle) === nomCourt(p.libelle)) || memes.find((q) => prefixeProgramme(q.libelle) && prefixeProgramme(q.libelle) === prefixeProgramme(p.libelle)) || null;
 }
 
 // src/gestion/js/radeaux-calc.mjs
@@ -1911,7 +2005,10 @@ var ESP = "[ \\t]+";
 var FIN_LIEU = `(?=$|[.,;!?\\n]|${ESP}(?:(?:on|for|tomorrow|today|tonight|next|this|with|please|by|and|around|then|le|pour|avec|demain|ce|cet|cette|et|puis|svp|merci|thanks?)\\b|(?:at|vers|à|a)[ \\t]+\\d)|${ESP}\\d{1,2}[ \\t]*(?:adults?|adultes?|pax|people|persons?|personnes?)\\b)`;
 var FIN_BOUT = `(?=${ESP}(?:(?:to|vers)\\b|→|->)|${FIN_LIEU.slice(3)}`;
 var MOTS_COMPLEMENT = new RegExp(`\\b(?:${UNITES_PERSONNES}|years?|yrs?|y\\.?o|old|aged?|ages|ans|months?|mois|with|avec|pour|including|dont|only|just|seulement|more|morning|afternoon|evening|night|matin|soir|apres-midi|tomorrow|demain|today|tonight|please|thanks?)\\b`, "g");
-function prixPrestation(p, { adultes, enfants }) {
+var quandDe = (pax) => ({ date: pax.date || "", personnes: (Number(pax.adultes) || 0) + (Number(pax.enfants) || 0) || null });
+function prixPrestation(tarif, pax) {
+  const { adultes, enfants } = pax;
+  const p = tarifAu(tarif, quandDe(pax));
   if (p.sur_place || p.prix_vente === null || p.prix_vente === void 0) return null;
   const prix = Number(p.prix_vente);
   switch (p.unite) {
@@ -1938,16 +2035,13 @@ function completerEnfant(offre, pax, prestations) {
   const p = offre.source;
   if (offre.genre !== "prestation" || !pax.enfants || p.sur_place) return offre;
   const site = offre.enfantSite && ["pp", "ad"].includes(p.unite) ? offre.enfantSite : null;
-  const e = (prixEnfantDe(p) !== null ? prestationEnfant(p, prestations) : null) || site || prestationEnfant(p, prestations);
-  if (e && e.prix_vente !== null && e.prix_vente !== void 0 && offre.total !== null) return { ...offre, enfant: e, total: Number(p.prix_vente) * pax.adultes + Number(e.prix_vente) * pax.enfants };
+  const quand = quandDe(pax);
+  const jour = tarifAu(p, quand);
+  const e = (prixEnfantDe(jour) !== null ? prestationEnfant(p, prestations, quand) : null) || site && tarifAu(site, quand) || prestationEnfant(p, prestations, quand);
+  if (e && e.prix_vente !== null && e.prix_vente !== void 0 && offre.total !== null) return { ...offre, enfant: e, total: Number(jour.prix_vente) * pax.adultes + Number(e.prix_vente) * pax.enfants };
   if (!e && p.unite === "pp" && offre.total !== null) return { ...offre, avertissement: offre.avertissement || "enfant_plein_tarif" };
   if (!e && p.unite === "ad" && offre.total !== null) return { ...offre, avertissement: offre.avertissement || "enfant_non_compte" };
   return offre;
-}
-function prestationSupplement(p, prestations = []) {
-  if (p.unite !== "grp") return null;
-  const memes = prestations.filter((q) => q.id !== p.id && q.actif !== false && q.unite === "sup" && q.partenaire_id === p.partenaire_id && q.famille === p.famille && (q.groupe || "") === (p.groupe || ""));
-  return memes.find((q) => nomCourt(q.libelle) === nomCourt(p.libelle)) || memes.find((q) => prefixeProgramme(q.libelle) && prefixeProgramme(q.libelle) === prefixeProgramme(p.libelle)) || null;
 }
 function completerSupplement(offre, pax, prestations) {
   const p = offre.source;
@@ -1955,13 +2049,14 @@ function completerSupplement(offre, pax, prestations) {
   const s = prestationSupplement(p, prestations);
   const qte = personnesSupplementaires(pax);
   if (!s || !qte) return offre;
-  if (s.prix_vente === null || s.prix_vente === void 0 || offre.total === null) return { ...offre, avertissement: offre.avertissement || "supplement_a_definir" };
-  return { ...offre, supplement: { source: s, qte }, total: offre.total + Number(s.prix_vente) * qte };
+  const jour = tarifAu(s, quandDe(pax));
+  if (jour.prix_vente === null || jour.prix_vente === void 0 || offre.total === null) return { ...offre, avertissement: offre.avertissement || "supplement_a_definir" };
+  return { ...offre, supplement: { source: s, qte }, total: offre.total + Number(jour.prix_vente) * qte };
 }
 var siegesDemande = (d = {}) => ({ sieges: Number(d.sieges) || (d.siegeEnfant ? 1 : 0), sieges_bebe: Number(d.siegesBebe) || (d.siegeBebe ? 1 : 0) });
 
 // src/gestion/js/assistant-calc.mjs
-var paxDe = (s) => ({ adultes: s.adultes || (s.enfants ? 0 : 1), enfants: s.enfants || 0 });
+var paxDe = (s) => ({ adultes: s.adultes || (s.enfants ? 0 : 1), enfants: s.enfants || 0, ...s.date ? { date: s.date } : {} });
 function offreDepuisBase(ref, pax, { prestations = [], trajets = [], nomPartenaire = () => "", partenaires = [] } = {}) {
   if (!ref) return null;
   if (ref.genre === "trajet") {
@@ -1994,7 +2089,8 @@ function avecOptionsCarte(offre, options, pax, { prestations = [], partenaires =
     if (!p || extras.some((e) => e.source.id === p.id)) continue;
     const qte = Number(o.qte) > 0 ? Math.round(Number(o.qte)) : ["pp", "ad"].includes(p.unite) ? nbPers : 1;
     const prixCarte = o.prix !== null && o.prix !== void 0 && o.prix !== "" && Number(o.prix) >= 0 ? Number(o.prix) : null;
-    const unitaire = prixCarte !== null ? Math.round(prixCarte / qte * 100) / 100 : p.prix_vente === null || p.prix_vente === void 0 ? null : Number(p.prix_vente);
+    const duJour = tarifAu(p, { date: pax && pax.date || "", personnes: nbPers }).prix_vente;
+    const unitaire = prixCarte !== null ? Math.round(prixCarte / qte * 100) / 100 : duJour === null || duJour === void 0 ? null : Number(duJour);
     extras.push({ source: p, qte, unitaire, ligne: p.libelle_en || libelleClient(p.libelle), option: true });
     total = total === null || total === void 0 || unitaire === null ? total : Math.round((Number(total) + unitaire * qte) * 100) / 100;
   }
@@ -2031,7 +2127,7 @@ function lignesAuPrixCarte(lignes = [], prix) {
 function propositionVersDemande(p, contexte) {
   const c = p.client || {};
   const services = (p.services || []).map((s) => {
-    const pax = paxDe(s.adultes || s.enfants ? s : c);
+    const pax = { ...paxDe(s.adultes || s.enfants ? s : c), ...s.date ? { date: s.date } : {} };
     const lieu = s.lieu_pickup ? { hotelDepart: s.lieu_pickup } : {};
     const de2 = sansLien(s.de);
     const depose = sansLien(s.vers);
@@ -2224,7 +2320,8 @@ function lignesDeLOffre(offre, d, { langue: langue2 = "", devise, netPrestation 
   const avecUid = uid ? { uid } : {};
   const brutes = () => {
     if (offre.genre === "trajet") return lignesDepuisTrajet(offre.source, netTrajet(offre.source), { langue: langue2, date: d.date, adultes: d.adultes || (d.enfants ? 0 : 1), enfants: d.enfants, compagnie: "", ...avecUid });
-    const ligne = (x, qte) => ligneDepuisPrestation(x, netPrestation(x), { langue: langue2, date: d.date, qte, devise, ...avecUid });
+    const groupe = (Number(d.adultes) || 0) + (Number(d.enfants) || 0) || null;
+    const ligne = (x, qte) => ligneDepuisPrestation(x, netPrestation(x), { langue: langue2, date: d.date, qte, devise, personnes: groupe, ...avecUid });
     const adulte = ligne(offre.source, offre.vehicules || (offre.enfant ? d.adultes || 1 : quantiteParDefaut(offre.source.unite, d)));
     const supplement = offre.supplement ? [ligne(offre.supplement.source, offre.supplement.qte)] : [];
     const extras = (offre.extras || []).map((x) => {
@@ -2359,7 +2456,7 @@ function appliquerAReservation(valeurs, v = null, ctx = {}) {
 }
 
 // src/gestion/js/agent-simulation.mjs
-var de = (liste, entiteId) => (liste || []).filter((x) => !entiteId || !x.entite_id || x.entite_id === entiteId);
+var de = (liste2, entiteId) => (liste2 || []).filter((x) => !entiteId || !x.entite_id || x.entite_id === entiteId);
 function bureau(entiteId, { catalogue = {}, reglagesDe = () => null }) {
   const reglages = completerReglages(reglagesDe(entiteId) || {});
   const prestations = de(catalogue.prestations, entiteId);
