@@ -14,11 +14,11 @@ test("la recherche se pose à partir de 9 vrais choix, le choix vide ne compte p
 
 test("chaque mot tapé doit se retrouver, sans les accents, y compris dans le groupe et les mots en plus", async () => {
   const { filtrerOptions } = await charger();
-  const l = [o("1", "Île Plongée", { mots: "Krabi" }), o("2", "Lanta Kayaking", { groupe: "Bateaux" }), o("3", "Rattana Boats")];
+  const l = [o("1", "Île Plongée", { mots: "Krabi" }), o("2", "Alpha Kayak", { groupe: "Bateaux" }), o("3", "Beta Boats")];
   assert.deepEqual(filtrerOptions(l, "ile plongee").map((x) => x.valeur), ["1"]);
   assert.deepEqual(filtrerOptions(l, "krabi").map((x) => x.valeur), ["1"]);
-  assert.deepEqual(filtrerOptions(l, "bateaux lanta").map((x) => x.valeur), ["2"]);
-  assert.deepEqual(filtrerOptions(l, "rattana lanta"), []);
+  assert.deepEqual(filtrerOptions(l, "bateaux alpha").map((x) => x.valeur), ["2"]);
+  assert.deepEqual(filtrerOptions(l, "beta alpha"), []);
 });
 
 test("ce qui commence par la saisie passe devant, l'ordre de la liste reste ensuite", async () => {
