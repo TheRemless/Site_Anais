@@ -5,7 +5,7 @@ import { h, champ, modal, toast, confirmer } from "../ui.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { FAMILLES, UNITES, libelleUnite } from "../partenaires-calc.mjs";
 import { TYPES_CHAMPS, actives, cleDepuisLibelle, choixDepuisTexte, erreursDefinition } from "../champs-calc.mjs";
-import { genresService, genresProposes, nouvelleCleGenre, erreurGenres, LONGUEUR_NOM_GENRE } from "../genres-service-calc.mjs";
+import { genresService, genresProposes, retenusParLesSupprimes, nouvelleCleGenre, erreurGenres, LONGUEUR_NOM_GENRE } from "../genres-service-calc.mjs";
 import { chargerChamps } from "./champs.mjs";
 import { chargerListesCss } from "./listes-css.mjs";
 
@@ -19,6 +19,7 @@ export async function ouvrirGenresService({ ajouter = false, apres = () => {} } 
   const genres = genresProposes(enregistres).map((g) => ({ ...g, champs: [...g.champs], requis: [...g.requis] }));
   // Les genres supprimés restent gardés, avec leurs champs : sinon ces champs seraient demandés sur toutes les réservations.
   const supprimes = enregistres.filter((g) => g.supprime);
+  const liberes = []; // champs d'un genre supprimé qu'on redemande partout
   const imprimes = new Map(champsReservation.map((d) => [d.cle, !!d.sur_documents]));
   const neufs = []; // champs à créer à l'enregistrement
   const admin = estSuperAdmin();
@@ -95,7 +96,7 @@ export async function ouvrirGenresService({ ajouter = false, apres = () => {} } 
       tousLesChamps().length ? h("p", { class: "aide" }, tr("Un champ qui n'est coché dans aucun genre est demandé à toutes les réservations.")) : null,
       admin ? nouveauChamp(g, () => dessiner(g.cle)) : null,
       h("button", { type: "button", class: "lien danger-texte", onclick: async () => {
-        if (!(await confirmer(tr("Supprimer le genre « {nom} » ? Ses tarifs et réservations restent, sans genre.", { nom: g.nom || tr("Nouveau genre") }), tr("Supprimer"), true))) return;
+        if (!(await confirmer(tr("Supprimer le genre « {nom} » ? Ses tarifs et réservations restent, sans genre. Les champs qu'il était seul à demander ne seront plus demandés.", { nom: g.nom || tr("Nouveau genre") }), tr("Supprimer"), true))) return;
         genres.splice(genres.indexOf(g), 1);
         if (g.champs.length && g.cle !== cleAjoutee) supprimes.push({ ...g, supprime: true });
         dessiner();
@@ -104,8 +105,18 @@ export async function ouvrirGenresService({ ajouter = false, apres = () => {} } 
     return boite;
   };
 
+  const retenus = h("div", { class: "genres-retenus" });
+  const dessinerRetenus = () => {
+    const cles = new Set(retenusParLesSupprimes(supprimes, genres, liberes).flatMap((g) => g.champs));
+    const liste_ = champsReservation.filter((d) => cles.has(d.cle));
+    retenus.hidden = !liste_.length;
+    retenus.replaceChildren(h("h3", null, tr("Champs plus demandés (genre supprimé)")), h("ul", { class: "genres-champs" }, liste_.map((d) => h("li", { class: "genres-champ genres-retenu" }, h("span", null, d.libelle),
+      h("button", { type: "button", class: "lien", onclick: () => (liberes.push(d.cle), dessinerRetenus()) }, tr("Demander à toutes les réservations"))))));
+  };
+
   function dessiner(ouverte = null) {
     liste.replaceChildren(...genres.map((g) => carte(g, g.cle === ouverte || genres.length === 1)));
+    dessinerRetenus();
     if (!genres.length) liste.append(h("p", { class: "vide-court" }, tr("Aucun genre. Un genre décrit ce que vous vendez et ce qu'il faut demander au client.")));
   }
   const ajouterGenre = () => {
@@ -132,7 +143,7 @@ export async function ouvrirGenresService({ ajouter = false, apres = () => {} } 
         champsReservation.push({ ...def, ...(cree || {}), sur_documents: !!imprimes.get(d.cle) });
       }
       for (const d of champsReservation) if (!!d.sur_documents !== !!imprimes.get(d.cle)) await etat.store.enregistrerChamp({ id: d.id, sur_documents: !!imprimes.get(d.cle) });
-      await enregistrerReglages({ ...reglages(), genres_service: [...propres, ...supprimes] }, versionLue);
+      await enregistrerReglages({ ...reglages(), genres_service: [...propres, ...retenusParLesSupprimes(supprimes, propres, liberes)] }, versionLue);
       await chargerChamps({ forcer: true });
     } catch (err) {
       return (erreur.textContent = tr("Enregistrement impossible : {message}", { message: err.message }));
@@ -147,6 +158,7 @@ export async function ouvrirGenresService({ ajouter = false, apres = () => {} } 
     h("p", { class: "aide" }, tr("Décrivez ce que vous vendez. Un tarif rattaché à un genre demande ses informations à chaque réservation.")),
     liste,
     h("button", { type: "button", class: "secondaire", onclick: ajouterGenre }, tr("Ajouter un genre")),
+    retenus,
     erreur,
     h("div", { class: "actions" }, h("button", { class: "principal", type: "submit" }, tr("Enregistrer")))), { large: true });
   if (ajouter) ajouterGenre();

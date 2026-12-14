@@ -68,7 +68,7 @@ Object.assign(EN_BRIQUES, {
   "Réponse attendue": "Expected answer",
   "Ajouter ce champ": "Add this field",
   "Imprimé sur le voucher": "Printed on the voucher",
-  "Supprimer le genre « {nom} » ? Ses tarifs et réservations restent, sans genre.": "Delete the kind “{nom}”? Its rates and bookings stay, without a kind.",
+  "Supprimer le genre « {nom} » ? Ses tarifs et réservations restent, sans genre. Les champs qu'il était seul à demander ne seront plus demandés.": "Delete the kind “{nom}”? Its rates and bookings stay, without a kind. Fields that only this kind asked for will no longer be asked.",
   "Supprimer ce genre": "Delete this kind",
   "Aucun genre. Un genre décrit ce que vous vendez et ce qu'il faut demander au client.": "No kind yet. A kind describes what you sell and what to ask the customer.",
   "Genres de service enregistrés.": "Service kinds saved.",
@@ -83,4 +83,8 @@ Object.assign(EN_BRIQUES, {
 });
 Object.assign(EN_BRIQUES, {
   "Un champ qui n'est coché dans aucun genre est demandé à toutes les réservations.": "A field ticked in no kind is asked on every booking.",
+});
+Object.assign(EN_BRIQUES, {
+  "Champs plus demandés (genre supprimé)": "Fields no longer asked (deleted kind)",
+  "Demander à toutes les réservations": "Ask on every booking",
 });

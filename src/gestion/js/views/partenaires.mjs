@@ -524,7 +524,7 @@ export function tableauPrestations(lignes, { avecPartenaire = true, apres = () =
   const detail = detailPrestation;
 
   const modif = (x) => (ecrit ? h("button", { class: "secondaire petit", type: "button", onclick: () => ouvrirPrestation(x, apres) }, tr("Modifier")) : null);
-  const nomGenre = (x) => (genresService(reglages()).find((g) => g.cle === (x.details || {}).genre) || {}).nom;
+  const nomGenre = (x) => (genresProposes(genresService(reglages())).find((g) => g.cle === (x.details || {}).genre) || {}).nom;
   const sousTexte = (x) => [nomGenre(x), x.details && x.details.horaires, x.details && x.details.capacite, x.details && x.details.duree, libelleUnite(x.unite), x.sur_place ? tr("à payer sur place") : ""].filter(Boolean).join(" · ");
   return [
     cartes(lignes, (x, i) => {

@@ -5,7 +5,7 @@ import { reservationsVides } from "../libelles-modele.mjs";
 import { blocZonesPickup } from "./pickup-zones.mjs";
 import { blocChampsPropres, definitionsConnues, chargerChamps } from "./champs.mjs";
 import { TRANCHE, boutonPlus } from "./plus.mjs";
-import { actives, texteValeur } from "../champs-calc.mjs";
+import { actives, texteValeur, champsACopier } from "../champs-calc.mjs";
 import { genresService, genresProposes, genreDeService, champVisible, champRequis, manquantsDuGenre, texteChampsVoucher } from "../genres-service-calc.mjs";
 import { champsVoucher, champsCourts, champsLongs, ERREURS_TRAJET } from "./champs-voucher.mjs";
 import { estRetourDepart, resumeTrajet, libelleSelonTrajet } from "../trajet-calc.mjs";
@@ -387,6 +387,7 @@ export async function dupliquerService(r, apres) {
     if (doc.envoye_le && !(await confirmer(tr("Dupliquer « {libelle} » ajoute des lignes à un document déjà envoyé le {date} : il faudra renvoyer la nouvelle version au client.", { libelle: r.libelle, date: formatDate(doc.envoye_le) }), tr("Dupliquer")))) return;
     let nouvelle = null;
     try {
+      const reportes = r.champs && Object.keys(r.champs).length ? champsACopier(await chargerChamps(), "reservation", r.champs) : null;
       // La réservation d'abord : si le document ne suit pas, on la retire et rien ne reste facturé sans réservation.
       nouvelle = await inserer("reservations", {
         dossier_id: r.dossier_id, ligne_id: copie.ids[0], prestation_id: r.prestation_id || null, trajet_id: r.trajet_id || null, partenaire_id: r.partenaire_id || null,
@@ -397,7 +398,7 @@ export async function dupliquerService(r, apres) {
         // L'origine d'un prix repris du client sans correction de Nani suit la copie (revue de la PR 307) : le contrôle ne lève jamais un net avec.
         // Les sièges enfant ou bébé suivent la copie (relecture de la PR 315).
         details: { ...(r.details && r.details.prix_origine ? { prix_origine: r.details.prix_origine } : {}), ...detailsAvecSieges({}, siegesLus(r.details || {})), ...(copie.ids.length > 1 ? { lignes_ids: copie.ids } : {}), ...(estRetourDepart(r) ? { type_trajet: r.details.type_trajet, programme_trajet: r.details.programme_trajet || "", ...(r.details.duree_h ? { duree_h: r.details.duree_h } : {}) } : {}), ...Object.fromEntries(["genre", "champs_voucher"].filter((k) => (r.details || {})[k]).map((k) => [k, r.details[k]])) },
-        ...(r.champs && Object.keys(r.champs).length ? { champs: { ...r.champs } } : {}),
+        ...(reportes ? { champs: reportes } : {}),
       });
       try {
         await modifier("documents", doc.id, { contenu: copie.contenu, updated_at: new Date().toISOString() });

@@ -646,3 +646,5 @@ span.cf-voisin { opacity: 0.35; }
 .genres-nouveau > summary { min-height: var(--cible); display: flex; align-items: center; color: var(--teal-700); font-weight: 600; cursor: pointer; }
 .lst-fiche .groupe-tarifs [hidden], .lst-fiche .groupe-tarifs[hidden] { display: none; }
 .lst-fiche section > .lst-ch { max-width: 360px; margin: 0 0 8px; }
+.genres-retenu { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.genres-retenu .lien { margin: 0; }

@@ -75,3 +75,19 @@ test("un champ obligatoire partout reste montré ; un genre supprimé n'est plus
   assert.deepEqual(g.genresProposes(genres), []);
   assert.equal(g.genreDeService(genres, { details: { genre: "g_plonge" } }, null), null);
 });
+
+test("un champ d'un genre supprimé se libère en le cochant ailleurs ou en le redemandant partout", async () => {
+  const g = await charger();
+  const supprimes = [{ cle: "g_plonge", nom: "Plongée", champs: ["niveau", "palmes"], requis: ["niveau"], supprime: true }];
+  assert.deepEqual(g.retenusParLesSupprimes(supprimes, [{ champs: ["niveau"] }]).map((x) => [x.champs, x.requis]), [[["palmes"], []]]);
+  assert.deepEqual(g.retenusParLesSupprimes(supprimes, [{ champs: ["niveau"] }], ["palmes"]), []);
+});
+
+test("une copie de service ne reprend que des valeurs que la base acceptera", async () => {
+  const { champsACopier } = await import("../src/gestion/js/champs-calc.mjs");
+  const d = (cle, extra = {}) => ({ objet: "reservation", cle, libelle: cle, type: "texte", choix: [], ...extra });
+  const defs = [d("niveau"), d("ancien", { masque_le: "2026-12-01" }), d("taille", { type: "liste", choix: ["S", "M"] })];
+  assert.deepEqual(champsACopier(defs, "reservation", { niveau: "PADI", ancien: "x", taille: "XL" }), { niveau: "PADI" });
+  assert.equal(champsACopier([...defs, d("passeport", { obligatoire: true })], "reservation", { niveau: "PADI" }), null);
+  assert.equal(champsACopier(defs, "reservation", { ancien: "x" }), null);
+});

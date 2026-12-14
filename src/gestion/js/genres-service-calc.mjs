@@ -25,6 +25,11 @@ export function genresService(reglages) {
 }
 
 export const genresProposes = (genres) => genres.filter((g) => !g.supprime);
+// Les genres supprimés, moins les champs repris par un genre vivant ou libérés ; un genre supprimé qui ne retient plus rien disparaît.
+export function retenusParLesSupprimes(supprimes, vivants, liberes = []) {
+  const pris = new Set([...vivants.flatMap((g) => g.champs), ...liberes]);
+  return supprimes.map((g) => ({ ...g, champs: g.champs.filter((c) => !pris.has(c)), requis: g.requis.filter((c) => !pris.has(c)) })).filter((g) => g.champs.length);
+}
 
 export function nouvelleCleGenre(genres, hasard = Math.random) {
   for (;;) {
