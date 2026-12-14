@@ -978,6 +978,10 @@ html.clavier { --barre-basse: 0px; }
 } }
 html.a-barre-action #toasts, html.a-barre-action .bandeau-version { bottom: calc(var(--barre-basse) + 12px + 68px + var(--clavier, 0px)); }
 @media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { html.a-barre-action #toasts, html.a-barre-action .bandeau-version { bottom: 24px; } } }
+/* Assistant : la saisie est collée en bas, les toasts passent au-dessus d'elle. Une erreur ne part qu'à la fermeture, elle couvrait « Envoyer ».
+   Feuille ouverte : le toast est déjà en haut. */
+html:has(.agent-saisie):not(.modal-ouverte) #toasts, html:has(.agent-saisie) .bandeau-version { bottom: calc(var(--barre-basse) + 12px + var(--saisie-h, 86px) + var(--clavier, 0px)); }
+@media (min-width: 900px) { @media not all and (orientation: landscape) and (max-width: 960px) and (max-height: 500px) and (pointer: coarse) { html:has(.agent-saisie):not(.modal-ouverte) #toasts, html:has(.agent-saisie) .bandeau-version { bottom: 24px; } } }
 
 /* Puces de filtre défilantes */
 .puces { display: flex; gap: 8px; margin: 0 -16px; padding: 2px 16px 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; scroll-snap-type: x proximity; scroll-padding: 0 16px; -webkit-overflow-scrolling: touch; }

@@ -146,6 +146,12 @@ for (const [nom, langue, viewport] of [["ordinateur, français", "fr", ORDINATEU
       await deux.getByRole("button", { name: gestion.t("Appliquer"), exact: true }).click();
       await expect(deux.getByRole("alert")).toContainText(gestion.t("Deux types portent le même nom."));
       gestion.admis.push(gestion.t("Deux types portent le même nom."));
+      // L'erreur reste jusqu'à ce qu'on la ferme : elle ne doit recouvrir ni le champ ni « Envoyer » (14.12.2026).
+      await expect(page.locator("#toasts .toast.erreur")).toBeVisible();
+      await expect.poll(() => page.evaluate(() => {
+        const s = document.querySelector(".agent-saisie").getBoundingClientRect();
+        return [...document.querySelectorAll("#toasts .toast")].filter((n) => { const r = n.getBoundingClientRect(); return r.left < s.right && r.right > s.left && r.top < s.bottom && r.bottom > s.top; }).map((n) => n.textContent);
+      })).toEqual([]);
       expect((await reglagesDe(gestion, page)).r.partenaires.types.filter((t) => t.nom === "Spa")).toHaveLength(1);
       await deux.getByRole("button", { name: gestion.t("Écarter"), exact: true }).click();
 

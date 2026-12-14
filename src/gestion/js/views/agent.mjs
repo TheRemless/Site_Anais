@@ -605,6 +605,8 @@ export async function vueAgent(idOuvert = "") {
     majEtape();
   }
   const formulaire = h("form", { class: "agent-saisie", onsubmit: (e) => (e.preventDefault(), envoyerBouton.dataset.arret ? arreter() : envoyer()) }, pieces.liste, pieces.erreur, noteBrouillon, pieces.entree, pieces.bouton, champ, envoyerBouton);
+  // Hauteur de la saisie, pour placer les toasts au-dessus d'elle (app.css) : elle grandit avec le texte et les pièces jointes.
+  if (typeof ResizeObserver === "function") new ResizeObserver(() => formulaire.isConnected && document.documentElement.style.setProperty("--saisie-h", `${formulaire.offsetHeight}px`)).observe(formulaire);
   pieces.attacher(colonneFil);
   pieces.coller(champ);
   const ajuster = () => {
