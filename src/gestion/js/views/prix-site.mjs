@@ -11,8 +11,9 @@ import { refusSaisie } from "./champ-montant.mjs";
 import { vide } from "./commun.mjs";
 import {
   lireListe, composer, comptes, passeFiltre, passeRecherche, enAttente, bloquees, revue, montantSaisi, tropLoin, etatBuild,
-  lireErreur, raisonPhrase, montantsRetires, memeVisible, estCourse, refuseParLeSite, PHRASE_MAX,
+  lireErreur, raisonSaisie, montantsFaux, memeVisible, estCourse, refuseParLeSite, PHRASE_MAX,
 } from "../prix-site-calc.mjs";
+import { libelleUnite } from "../partenaires-calc.mjs";
 
 const CSS = "css/prix-site.css";
 const FILTRES = [["regarder", N_("À regarder")], ["ecarts", N_("Écarts")], ["sansprix", N_("Sans prix")], ["tout", N_("Tout")]];
@@ -71,7 +72,7 @@ async function lireDonnees() {
 function tarifsDe(etatSite) {
   const entites = new Set(etatSite.entites);
   const noms = new Map((etat.brut.partenaires || []).map((p) => [p.id, p.nom]));
-  return new Map((etat.brut.prestations || []).filter((p) => entites.has(p.entite_id)).map((p) => [p.id, { prix: p.prix_vente, actif: p.actif, libelle: p.libelle_en || p.libelle, partenaire: noms.get(p.partenaire_id) || "", partenaireId: p.partenaire_id, entiteId: p.entite_id }]));
+  return new Map((etat.brut.prestations || []).filter((p) => entites.has(p.entite_id)).map((p) => [p.id, { prix: p.prix_vente, actif: p.actif, libelle: p.libelle_en || p.libelle, partenaire: noms.get(p.partenaire_id) || "", partenaireId: p.partenaire_id, entiteId: p.entite_id, unite: p.unite, details: p.details }]));
 }
 
 const hote = (url) => {
@@ -152,8 +153,11 @@ export function vuePrixSite() {
   // ---------- Écritures ----------
   const nomLigne = (cle) => {
     const l = vueCalc && vueCalc.parCle.get(cle);
-    return l ? [l.page.nom, l.option, l.ligne === "from" ? tr("Prix d'appel") : l.ligne].filter(Boolean).join(", ") : cle;
+    return l ? [l.page.nom, nomCourt(l)].filter(Boolean).join(", ") : cle;
   };
+  // La ligne « From » d'un trajet est son prix d'appel.
+  const libelleLigne = (l) => (l.cle.startsWith("taxi|") && l.cle.endsWith("|from") ? tr("Prix d'appel") : l.ligne);
+  const nomCourt = (l) => [l.option, libelleLigne(l)].filter(Boolean).join(", ");
   function messageErreur(err) {
     if (horsLigne() || /failed to fetch|networkerror|load failed/i.test(String(err && err.message))) return tr("Hors connexion : rien n'a été enregistré.");
     const e = lireErreur(err && err.message);
@@ -259,6 +263,7 @@ export function vuePrixSite() {
     const x = alors(l);
     return [geste(l, "autre", { montant: montantDepart(x), about: x.affiche.t === "prix" && x.affiche.about })];
   });
+  const retirer = (lignes) => (m.ouverts.add(lignes[0].page.id), poserChoix(() => lignes.map((l) => geste(alors(l), "masque"))));
   const annulerLigne = (l) => (m.saisies.delete(l.cle), poserChoix([{ cle: l.cle, lu: l.version, geste: "annuler" }]));
   async function annulerTout() {
     const lignes = vueCalc.lignes.filter((l) => l.attente);
@@ -293,8 +298,14 @@ export function vuePrixSite() {
     if (t.etat === "non_relie") return h("div", { class: "px-val" }, etiquette, h("em", { class: "vide-prix" }, tr("Pas relié")), h("span", null, tr("à un tarif Gestion")));
     if (t.etat === "efface") return h("div", { class: "px-val" }, etiquette, h("em", { class: "vide-prix" }, tr("Effacé")), h("span", null, tr("tarif supprimé")));
     const montant = t.prix === null ? h("em", { class: "vide-prix" }, tr("Aucun prix")) : h("em", { class: l.ecart ? "ecart" : "" }, thb(t.prix));
-    const sousTexte = t.etat === "inactif" ? tr("Tarif désactivé") : t.partenaire || t.libelle;
-    return h("a", { class: "px-val px-tarif", href: lienTarif(l), "data-f": `tarif:${l.cle}`, title: [t.partenaire, t.libelle].filter(Boolean).join(", "), "aria-label": tr("Voir le tarif de {ligne}", { ligne: nomLigne(l.cle) }), onclick: () => (m.hauteur = window.scrollY) }, etiquette, montant, h("span", null, sousTexte));
+    // L'unité du tarif se lit sous son prix : un tarif pour un groupe n'est pas un prix par personne.
+    const sousTexte = t.etat === "inactif" ? tr("Tarif désactivé") : [t.unite ? libelleUnite(t.unite) : "", t.partenaire || t.libelle].filter(Boolean).join(", ");
+    const enPlus = [
+      l.periode ? h("span", { class: "px-periode" }, tr("En ce moment {prix} ({periode})", { prix: thb(l.periode.prix), periode: l.periode.nom || tr("période") })) : null,
+      !l.periode && l.paliers ? h("span", null, tr("Prix de groupe à part")) : null,
+      ...l.aussiDiff.map((a) => h("span", { class: "px-periode" }, tr("Aussi {prix} ({tarif})", { prix: thb(a.prix), tarif: a.libelle }))),
+    ];
+    return h("a", { class: "px-val px-tarif", href: lienTarif(l), "data-f": `tarif:${l.cle}`, title: [t.partenaire, t.libelle].filter(Boolean).join(", "), "aria-label": tr("Voir le tarif de {ligne}", { ligne: nomLigne(l.cle) }), onclick: () => (m.hauteur = window.scrollY) }, etiquette, montant, h("span", null, sousTexte), enPlus);
   }
 
   function alerteDe(l) {
@@ -309,11 +320,25 @@ export function vuePrixSite() {
         ? passe ? tr("Gestion est passé à {prix}. Après publication : {montant}.", { prix, montant }) : tr("Gestion dit {prix}. Après publication : {montant}.", { prix, montant })
         : passe ? tr("Gestion est passé à {prix}. Le site montre encore {montant}.", { prix, montant }) : tr("Gestion dit {prix}. Le site montre {montant}.", { prix, montant });
       const entier = Number.isInteger(l.tarif.prix);
-      return [message(entier ? phrase : tr("{phrase} Le tarif a des centimes : le site ne montre que des nombres entiers.", { phrase })), entier ? fort(tr("Prendre {montant}", { montant: prix }), () => choisir(l, "gestion"), "prendre") : null, doux(tr("Garder {montant}", { montant }), () => garder(l), "garder")];
+      const unite = l.tarif.unite ? tr(" Ce prix est {unite}.", { unite: libelleUnite(l.tarif.unite) }) : "";
+      return [message(entier ? `${phrase}${unite}` : tr("{phrase} Le tarif a des centimes : le site ne montre que des nombres entiers.", { phrase })), entier ? fort(tr("Prendre {montant}", { montant: prix }), () => choisir(l, "gestion"), "prendre") : null, doux(tr("Garder {montant}", { montant }), () => garder(l), "garder")];
     }
     if (l.alerte === "sans_prix") return [message(tr("Le tarif n'a plus de prix dans Gestion. Le site montre {montant}.", { montant })), fort("On request", () => choisir(l, "demande"), "demande"), doux(tr("Garder {montant}", { montant }), () => garder(l), "garder")];
-    if (l.alerte === "inactif" || l.alerte === "efface")
-      return [message(l.alerte === "inactif" ? tr("Ce tarif a été désactivé dans Gestion. Le site le vend toujours à {montant}.", { montant }) : tr("Ce tarif a été supprimé de Gestion. Le site le vend toujours à {montant}.", { montant })), fort(tr("Retirer du site"), () => choisir(l, "masque"), "retirer"), doux(tr("Laisser en vente"), () => garder(l), "laisser")];
+    if (l.alerte === "saison" || l.alerte === "saison_finie") {
+      const prix = thb(l.courant);
+      const phrase = l.alerte === "saison"
+        ? tr("« {periode} » est en cours : Gestion vend {prix}. Le site montre {montant}.", { periode: l.periode.nom || tr("période"), prix, montant })
+        : tr("« {periode} » est finie : Gestion vend {prix}. Le site montre encore {montant}.", { periode: l.periodeFinie.nom || tr("période"), prix, montant });
+      // Le prix habituel reste relié au tarif ; un prix de période est un montant écrit, à reprendre après la période.
+      const prendre = () => (l.courant === l.tarif.prix ? choisir(l, "gestion") : (m.ouverts.add(l.page.id), poserChoix([geste(l, "autre", { montant: l.courant, about: l.brouillon.about })])));
+      return [message(phrase), Number.isInteger(l.courant) ? fort(tr("Prendre {montant}", { montant: prix }), prendre, "prendre") : null, doux(tr("Garder {montant}", { montant }), () => garder(l), "garder")];
+    }
+    if (l.alerte === "inactif" || l.alerte === "efface") {
+      // Retirer la ligne principale d'une option laisserait son tarif enfant seul : toute l'option part.
+      const soeurs = l.page.lignes.filter((x) => x.option === l.option && x.cle !== l.cle && x.affiche.t !== "masque");
+      const seule = l.appelPossible && soeurs.length && !soeurs.some((x) => x.appelPossible);
+      return [message(l.alerte === "inactif" ? tr("Ce tarif a été désactivé dans Gestion. Le site le vend toujours à {montant}.", { montant }) : tr("Ce tarif a été supprimé de Gestion. Le site le vend toujours à {montant}.", { montant })), seule ? fort(tr("Retirer toute l'option"), () => retirer([l, ...soeurs]), "retirer") : fort(tr("Retirer du site"), () => choisir(l, "masque"), "retirer"), doux(tr("Laisser en vente"), () => garder(l), "laisser")];
+    }
     return null;
   }
 
@@ -339,10 +364,11 @@ export function vuePrixSite() {
     const gestionFermee = t.etat !== "ok" || !Number.isInteger(t.prix);
     const raisonFermee = t.etat === "non_relie" ? tr("Cette ligne n'est reliée à aucun tarif.") : t.etat === "efface" ? tr("Ce tarif a été supprimé.") : t.etat === "inactif" ? tr("Ce tarif est désactivé.") : t.etat === "sans_prix" ? tr("Ce tarif n'a pas de prix.") : tr("Le tarif a des centimes.");
     const change = !memeVisible(l.affiche, l.site);
-    const nom = estCourse(l.cle) ? [l.option || l.page.nom, l.ligne === "from" ? tr("Prix d'appel") : l.ligne] : [l.ligne, l.option];
+    const nom = estCourse(l.cle) ? [l.option || l.page.nom, libelleLigne(l)] : [l.ligne, l.option];
     const alerte = alerteDe(l);
     let dessous = null;
     if (alerte) dessous = h("div", { class: "px-sous" }, alerte);
+    else if (l.phraseEcartee && !l.attente) dessous = h("div", { class: "px-sous" }, h("span", { class: "px-message" }, tr("Le site a écarté une réécriture et montre son propre texte.")), h("button", { type: "button", "data-f": `reecrire:${l.cle}`, onclick: () => ouvrirRevue() }, tr("Réécrire")));
     else if (l.phraseAFaire && !l.attente) dessous = h("div", { class: "px-sous" }, h("span", { class: "px-message" }, tr("Une phrase du site est à réécrire.")), h("button", { type: "button", class: "fort", "data-f": `reecrire:${l.cle}`, onclick: () => ouvrirRevue() }, tr("Réécrire")));
     const saisie = !alerte && (l.bouton === "autre" || m.saisies.has(l.cle)) ? h("div", { class: "px-sous saisie" }, saisieDe(l)) : null;
     const pied = l.attente
@@ -350,7 +376,7 @@ export function vuePrixSite() {
       : null;
     return h(
       "div",
-      { class: `px-ligne${alerte || (l.phraseAFaire && !l.attente) ? " alerte" : ""}${l.attente ? " attente" : ""}`, "data-cle": l.cle },
+      { class: `px-ligne${alerte || ((l.phraseAFaire || l.phraseEcartee) && !l.attente) ? " alerte" : ""}${l.attente ? " attente" : ""}`, "data-cle": l.cle },
       h("div", { class: "px-nom" }, h("b", null, nom[0] || nom[1]), nom[0] && nom[1] ? h("span", null, nom[1]) : null),
       celluleGestion(l),
       h("div", { class: "px-val" }, h("span", { class: "px-etiq" }, tr("Sur le site")), h("em", null, montre(l.site)), change ? h("span", { class: "px-suite" }, tr("puis {montant}", { montant: montre(l.affiche) })) : null),
@@ -364,7 +390,7 @@ export function vuePrixSite() {
   // ---------- Les pages ----------
   function pageDe(p, lignes) {
     const ouvert = m.filtre === "regarder" || !!m.q || m.ouverts.has(p.id);
-    const alertes = lignes.filter((l) => l.alerte || (l.phraseAFaire && !l.attente)).length;
+    const alertes = lignes.filter((l) => l.alerte || ((l.phraseAFaire || l.phraseEcartee) && !l.attente)).length;
     const attentes = lignes.filter((l) => l.attente).length;
     const tete = h("button", { type: "button", class: "px-tete", "data-f": `page:${p.id}`, "aria-expanded": String(ouvert), onclick: () => {
       if (m.filtre === "regarder" || m.q) return;
@@ -467,7 +493,12 @@ export function vuePrixSite() {
       .filter(([, l]) => l.length);
     const aucune = h("div", { class: "px-vide" }, m.q ? tr("Aucune ligne ne correspond à « {recherche} ».", { recherche: m.q.trim() }) : m.filtre === "regarder" ? tr("Rien à regarder. Le site est d'accord avec vos choix.") : tr("Aucune ligne pour ce filtre."));
     colonnes.hidden = !pages.length;
-    zone.replaceChildren(...[...pages.map(([p, l]) => pageDe(p, l)), pages.length ? null : aucune, disparues()].filter(Boolean));
+    // Deux marques à l'écran : chacune sous son nom.
+    const rang = (x) => marques.indexOf(x);
+    const groupes = [...pages].sort((a, b) => rang(a[0].marque) - rang(b[0].marque));
+    const titres = new Set(groupes.map(([p]) => p.marque)).size > 1;
+    const blocs = groupes.flatMap(([p, l], i) => [titres && (!i || groupes[i - 1][0].marque !== p.marque) ? h("h2", { class: "px-marque-titre" }, majuscule(p.marque)) : null, pageDe(p, l)]);
+    zone.replaceChildren(...[...blocs, pages.length ? null : aucune, disparues()].filter(Boolean));
     const att = enAttente(vueCalc);
     barre.hidden = !att.n;
     document.documentElement.classList.toggle("a-barre-action", racine.isConnected && !barre.hidden);
@@ -506,7 +537,7 @@ export function vuePrixSite() {
       if (horsLigne()) return tr("Hors connexion : rien ne peut être publié.");
       if (bloquees(vueCalc).length) return tr("Des lignes attendent une décision.");
       const r = revue(vueCalc);
-      const reste = vueCalc.phrases.filter((f) => f.requise).filter((f) => (textes.has(f.id) ? raisonPhrase(f, { texte: textes.get(f.id), source: f.texte }, montantsRetires(f)) : f.raison)).length;
+      const reste = vueCalc.phrases.filter((f) => f.requise).filter((f) => (textes.has(f.id) ? raisonSaisie(f, textes.get(f.id)) : f.raison)).length;
       if (reste) return pluriel(reste, N_("{n} phrase reste à réécrire."), N_("{n} phrases restent à réécrire."));
       if (!r.changements.length && !enAttente(vueCalc).phrases.length && !textes.size) return tr("Rien à publier.");
       return null;
@@ -536,24 +567,24 @@ export function vuePrixSite() {
       const enregistree = f.brouillon && f.brouillon.source === f.texte ? f.brouillon.texte : f.texte;
       const retenue = textes.has(f.id) ? textes.get(f.id) : enregistree;
       const raison = h("p", { class: "px-raison", role: "status" });
+      const saisi = () => textes.get(f.id) ?? (f.brouillon || {}).texte ?? "";
       const dire = (r) => {
-        const disparus = montantsRetires(f);
         const dit = {
-          vide: tr("Le montant disparaît : réécrivez la phrase sans lui."),
+          vide: f.lignes.some((l) => l.affiche.t !== "prix") ? tr("Le montant disparaît : réécrivez la phrase sans lui.") : tr("Les montants de cette phrase ne vont plus ensemble : réécrivez-la."),
           perimee: tr("Le texte du site a changé depuis votre réécriture : à reprendre."),
-          montant: tr("La phrase cite encore un montant retiré ({montants}).", { montants: disparus.map((n) => thb(n)).join(", ") }),
+          montant: tr("La phrase cite un montant que la page ne montre pas ({montants}).", { montants: montantsFaux(f, saisi()).map((n) => thb(n)).join(", ") }),
           longue: tr("Au plus {max} caractères : le site écarterait la phrase.", { max: PHRASE_MAX }),
-          refusee: tr("Le site refuse « {mot} » : choisissez d'autres mots.", { mot: refuseParLeSite((textes.get(f.id) ?? (f.brouillon || {}).texte) || "") }),
-          ecartee: tr("Le site a écarté cette réécriture : changez-la."),
+          refusee: tr("Le site refuse « {mot} » : choisissez d'autres mots.", { mot: refuseParLeSite(saisi(), f.refus) }),
         };
-        raison.textContent = dit[r] || tr("Phrase prête.");
-        raison.classList.toggle("pret", !r);
+        const ecartee = !r && f.ecartee && saisi() === (f.brouillon || {}).texte;
+        raison.textContent = dit[r] || (ecartee ? tr("Le site a écarté cette réécriture et montre son propre texte. Vous pouvez la changer.") : tr("Phrase prête."));
+        raison.classList.toggle("pret", !r && !ecartee);
       };
       dire(f.raison);
       const zoneTexte = h("textarea", { rows: 4, lang: "en", "aria-label": tr("Nouvelle phrase, {ou}", { ou: libelleOu(f) }), "data-phrase": f.id,
         oninput: (e) => {
           textes.set(f.id, e.target.value);
-          dire(raisonPhrase(f, { texte: e.target.value, source: f.texte }, montantsRetires(f)));
+          dire(raisonSaisie(f, e.target.value));
           majPied();
         },
         onchange: (e) => enregistrerPhrase(f, e.target.value),
@@ -570,18 +601,27 @@ export function vuePrixSite() {
       if (surprise) blocs.push(h("p", { class: "px-alerte-bloc", role: "alert" }, tr("Un collègue a changé un choix : revoyez avant de publier.")));
       surprise = false;
       if (r) {
-        blocs.push(...r.changements.map(({ ligne: l, avant, apres }) => h("div", { class: "px-chg" }, h("span", null, nomLigne(l.cle)), h("b", null, `${montre(avant)} → ${montre(apres)}`))));
         const retenues = bloquees(vueCalc);
         if (retenues.length) blocs.push(h("div", { class: "px-alerte-bloc", role: "alert" }, h("strong", null, tr("À décider avant de publier")), h("ul", null, retenues.map((l) => h("li", null, nomLigne(l.cle), " : ", l.bloque === true ? tr("elle n'est plus sur le site : touchez « Oublier » dans la liste") : l.bloque === "tarif_bouge" ? tr("le tarif de Gestion a changé") : l.bloque === "tarif_inactif" ? tr("le tarif est désactivé") : l.bloque === "tarif_sans_prix" ? tr("le tarif n'a plus de prix") : tr("le tarif n'existe plus"))))));
-        for (const a of r.avertissements) {
-          const texte = a.genre === "option" ? tr("« {option} » n'aura plus aucune ligne : l'option disparaît de la page {page}.", { option: a.option, page: a.page.nom })
-            : a.genre === "page" ? tr("La page {page} n'aura plus aucun prix : le site la garde avec « Price on WhatsApp ».", { page: a.page.nom })
-            : a.genre === "appel" ? tr("Prix d'appel de la page {page} : {avant} → {apres}.", { page: a.page.nom, avant: thb(a.avant), apres: thb(a.apres) })
-            : tr("Le prix d'appel de la page {page} ({avant}) disparaît avec sa ligne : le site prendra la première autre ligne adulte, ou n'affichera plus de prix d'appel.", { page: a.page.nom, avant: thb(a.avant) });
-          blocs.push(h("p", { class: "px-avert" }, texte));
+        // Page par page : ses lignes, son prix d'appel, ce qu'il faut savoir.
+        const dire = (a) => {
+          if (a.genre === "option") return tr("« {option} » n'aura plus aucune ligne : l'option disparaît de la page. D'autres textes peuvent encore la nommer.", { option: a.option });
+          if (a.genre === "page") return tr("La page n'aura plus aucun prix : le site la garde avec « Price on WhatsApp ».");
+          if (a.genre === "appel") return tr("Prix d'appel de la page : {avant} → {apres}.", { avant: a.avant === null ? tr("aucun") : thb(a.avant), apres: thb(a.apres) });
+          if (a.genre === "appel_disparait") return tr("La page n'aura plus de prix d'appel ({avant} aujourd'hui).", { avant: thb(a.avant) });
+          return [
+            tr("« {option} » ne montrera plus que : {lignes}.", { option: a.option, lignes: a.lignes.map(libelleLigne).join(", ") }),
+            " ",
+            h("button", { type: "button", class: "secondaire", "data-f": `retirer-option:${a.page.id}:${a.option}`, onclick: () => retirer(a.lignes).then(() => fenetre && fenetre.remplir()) }, tr("Retirer toute l'option")),
+          ];
+        };
+        for (const g of r.pages) {
+          blocs.push(h("div", { class: "px-page-revue" }, h("h4", null, g.page.nom),
+            g.changements.map(({ ligne: l, avant, apres }) => h("div", { class: "px-chg" }, h("span", null, nomCourt(l)), h("b", null, `${montre(avant)} → ${montre(apres)}`))),
+            g.avertissements.map((a) => h("p", { class: a.genre === "appel" ? "px-appel" : "px-avert" }, dire(a)))));
         }
         if (r.aReecrire.length) blocs.push(h("h3", null, tr("Phrases à réécrire")), ...r.aReecrire.map(blocPhrase));
-        if (r.suivent.length) blocs.push(h("h3", null, tr("Phrases du site qui suivent ces montants")), ...r.suivent.map((f) => h("div", { class: "px-phrase" }, h("small", null, libelleOu(f)), h("p", { lang: "en" }, f.morceaux.map((x) => (x.neuf ? h("ins", null, x.t) : x.t))))));
+        if (r.suivent.length) blocs.push(h("h3", null, tr("Phrases du site qui suivent ces montants")), ...r.suivent.map((f) => h("div", { class: "px-phrase" }, h("small", null, libelleOu(f)), h("p", { lang: "en" }, f.morceaux.map((x) => (x.neuf ? h("ins", null, x.t) : x.t))), f.abandonnee ? h("small", null, tr("Votre réécriture ne sert plus : le site reprend son propre texte.")) : null)));
         if (!r.changements.length && !r.aReecrire.length && !enAttente(vueCalc).phrases.length) blocs.push(h("p", { class: "sous" }, tr("Aucun changement à publier.")));
       }
       corps.querySelector(".px-revue-contenu").replaceChildren(...blocs);

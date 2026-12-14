@@ -235,6 +235,7 @@ e = r.v;
 const adulte = e.choix.find((c) => c.cle === K.adulte);
 ok(adulte.mode === "autre" && adulte.montant === 1000 && e.choix.length === 3 && e.phrases.length === 1, "elle redevient le brouillon ; le tarif a bougé, le montant d'alors est repris tel quel");
 ok((await publies()).lignes[K.adulte].montant === 1100, "rien n'est public tant qu'on n'a pas publié");
+ok(Number(adulte.vu_gestion) === 1000, "« vu » reste celui de la publication : le tarif monté depuis se signale encore (E-09)");
 r = await publier("admin1", e, { phrases: [P1.id] });
 ok(r.ok && (await publies()).lignes[K.adulte].montant === 1000 && !(K.autre in (await publies()).lignes), "publiée : les montants d'avant reviennent, la ligne ajoutée depuis reprend les fichiers");
 e = r.v;
@@ -281,6 +282,23 @@ ok((await un("select count(*) n from prestations where id = $1", [T.adulte])).n 
 ok((await essaie("anon", null, "select prix_site_publies()")).ok === false, "après le retour, le site ne trouve plus la fonction (il reprend ses fichiers)");
 for (const f of [M, ...autour(migrations, M).apres]) await db.exec(lire(f));
 ok((await q("select 1 from prix_sites")).length === 1 && (await q("select slug from entites where prix_du_site order by slug")).map((x) => x.slug).join(",") === "secret,taxi", "après le retour, la migration se rejoue et repose le site");
+
+// ---------- En production : la 330 est posée APRÈS la première vague (340 à 355), numérotée plus haut et appliquée avant ----------
+{
+  const { avant, apres } = autour(migrations, M);
+  const db2 = new PGlite();
+  await db2.exec(HARNAIS_SUPABASE + NET);
+  await db2.exec(lire("schema.sql") + lire("donnees-ztp-depart.sql"));
+  for (const f of [...avant, ...apres, M, M]) await db2.exec(lire(f));
+  const u = (await db2.query("insert into auth.users (email) values ('tard@test') returning id")).rows[0].id;
+  await db2.exec(`update profils set organisation_id = '${ORG}', super_admin = true where user_id = '${u}'`);
+  for (const s of ["secret", "taxi"]) await db2.exec(`insert into membres select '${u}', e.id, r.id from entites e join roles r on r.entite_id = e.id and r.nom = 'Administrateur' where e.slug = '${s}'`);
+  await db2.exec(`set role authenticated; select set_config('request.jwt.claim.sub', '${u}', false);`);
+  const ouvert = (await db2.query("select prix_site_ouvrir() v")).rows[0].v;
+  const ecrit = (await db2.query("select prix_site_ecrire($1, $2::jsonb) v", [ouvert.site, JSON.stringify([{ cle: "a|b|c", lu: 0, mode: "autre", montant: 900 }])])).rows[0].v;
+  const publie = (await db2.query("select prix_site_publier($1, $2, null, gen_random_uuid(), '{}') v", [ouvert.site, ecrit.rev])).rows[0].v;
+  ok(publie.publication.lignes["a|b|c"].montant === 900, "posée après la première vague : ouvrir, choisir et publier passent");
+}
 
 console.log(echecs ? `${echecs} ECHEC(S)` : "verif-prix-du-site : tout passe");
 process.exit(echecs ? 1 : 0);

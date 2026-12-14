@@ -1,7 +1,7 @@
 // « Prix du site » dans la démonstration : les mêmes règles que la migration 330, sur les données du navigateur, et un site imaginaire qui
 // publie sa liste de lignes. « Publier » simule la construction du site (quelques secondes). Rien ne quitte la page, tout est inventé.
-import { suivreMontants } from "./prix-site-calc.mjs";
-import { pagesSitePrixDemo } from "./demo-site.mjs";
+import { texteAutomatique } from "./prix-site-calc.mjs";
+import { pagesSitePrixDemo, MONNAIE_SITE_DEMO } from "./demo-site.mjs";
 
 export const DELAI_CONSTRUCTION_MS = 3000;
 const copie = (x) => JSON.parse(JSON.stringify(x));
@@ -29,17 +29,18 @@ function listeDuSite(p, maintenant) {
     version: 1,
     construit_le: new Date(maintenant).toISOString(),
     publication: pub ? pub.id : null,
+    monnaie: MONNAIE_SITE_DEMO,
     pages: p.pages.map((page) => {
       const l = page.lignes.map((x) => {
         const c = lignes[x.cle];
         return { cle: x.cle, option: x.option, ligne: x.ligne, montant: c ? c.montant : x.montant, about: c ? c.about : x.about, mode: c ? c.mode : "fichier", montant_fichier: x.montant, about_fichier: x.about, prestation: x.prestation };
       });
-      const montres = new Map(l.map((x) => [x.cle, { montantFichier: x.montant_fichier, affiche: { t: x.montant === null ? "demande" : "prix", montant: x.montant } }]));
+      const montres = new Map(l.map((x) => [x.cle, { cle: x.cle, montantFichier: x.montant_fichier, affiche: { t: x.montant === null ? "demande" : "prix", montant: x.montant } }]));
       return {
-        id: page.id, marque: page.marque, nom: page.nom, url: page.url, appel: page.appel, lignes: l,
+        id: page.id, marque: page.marque, nom: page.nom, url: page.url, appel: page.appel, appel_fichier: page.appel_fichier ?? page.appel, lignes: l,
         phrases: page.phrases.map((f) => {
           const r = phrases[f.id];
-          return { ...f, texte_publie: r && r.source === f.texte ? r.texte : suivreMontants(f.texte, f.cles.map((c) => montres.get(c)).filter(Boolean)).map((m) => m.t).join("") };
+          return { ...f, texte_publie: r && r.source === f.texte ? r.texte : texteAutomatique({ ...f, monnaie: MONNAIE_SITE_DEMO }, montres).texte };
         }),
       };
     }),
@@ -148,8 +149,9 @@ export function prixSiteLocal({ data, action, args = {}, userId, nomDe, droit, v
     p.choix = Object.entries((pub && pub.lignes) || {}).map(([cle, l]) => {
       const t = l.prestation ? tarif(l.prestation) : null;
       const prix = t && t.prix_vente !== null ? Number(t.prix_vente) : null;
+      // Ce que la personne avait vu à la publication reste : un tarif qui a bougé depuis se signale encore.
       const mode = l.mode === "gestion" && (!t || t.actif === false || prix !== l.montant) ? "autre" : l.mode;
-      return { ...copie(l), cle, mode, vu_gestion: prix, vu_actif: l.prestation ? !!t && t.actif !== false : null, version: rev, modifie_par: userId, le };
+      return { ...copie(l), cle, mode, version: rev, modifie_par: userId, le };
     });
     p.phrases = Object.entries((pub && pub.phrases) || {}).map(([id, f]) => ({ id, ...f, version: rev, modifie_par: userId, le }));
     p.rev = rev;

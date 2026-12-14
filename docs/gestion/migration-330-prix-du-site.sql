@@ -411,8 +411,9 @@ begin
         t_actif := coalesce(t_actif, false);
       end if;
       if v_mode = 'gestion' and (not coalesce(t_actif, false) or t_prix is distinct from v_montant::numeric) then v_mode := 'autre'; end if;
+      -- « vu » reste celui de la publication : un tarif qui a bougé depuis se signale encore.
       insert into prix_site_choix (site_id, organisation_id, cle, mode, montant, about, prestation_id, vu_gestion, vu_actif, version, modifie_par)
-      values (p_site, p.organisation_id, k, v_mode, v_montant, coalesce((l->>'about')::boolean, false), v_prest, t_prix, t_actif, p.rev + 1, auth.uid());
+      values (p_site, p.organisation_id, k, v_mode, v_montant, coalesce((l->>'about')::boolean, false), v_prest, (l->>'vu_gestion')::numeric, (l->>'vu_actif')::boolean, p.rev + 1, auth.uid());
     end loop;
     insert into prix_site_phrases (site_id, organisation_id, phrase_id, texte, source, version, modifie_par)
     select p_site, p.organisation_id, e.key, e.value->>'texte', e.value->>'source', p.rev + 1, auth.uid() from jsonb_each(pub.phrases) e;

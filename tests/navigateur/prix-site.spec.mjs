@@ -78,7 +78,9 @@ for (const [ecran, viewport, langue] of [["ordinateur", ORDINATEUR, "fr"], ["té
       await f(page, "revoir").click();
       const fenetre = gestion.dialogue();
       await expect(fenetre.locator(".px-chg")).toHaveCount(3);
-      await expect(fenetre).toContainText(gestion.t("Prix d'appel de la page {page} : {avant} → {apres}.", { page: "4 Islands", avant: "1'200 THB", apres: "1'300 THB" }).replace("1'200 THB", "1'200").slice(0, 20));
+      // Les changements sont rangés par page, avec son nouveau prix d'appel.
+      await expect(fenetre.locator(".px-page-revue h4")).toHaveText(["4 Islands", "Koh Phi Phi"]);
+      await expect(fenetre.locator(".px-appel").first()).toContainText(/1.200.*1.300/);
       const publier = f(page, "publier");
       await expect(publier).toBeDisabled();
       const textes = fenetre.locator("textarea");
@@ -187,6 +189,40 @@ test("un collègue change un choix pendant « Revoir » : refus clair, la fenêt
   // La ligne masquée par la collègue retire un montant : sa phrase se réécrit avant de publier.
   await expect(f(page, "publier")).toBeDisabled();
   await expect(gestion.dialogue().locator("textarea")).not.toHaveCount(0);
+  await gestion.sain();
+});
+
+test("tarif à périodes et option réduite à son tarif enfant : l'écran le dit et propose le geste", async ({ gestion, page }) => {
+  await page.setViewportSize(TELEPHONE);
+  await ouvrirEcran(gestion);
+  // Le tarif adulte de la ligne prend une haute saison qui couvre le jour de l'essai (démo écrite « dans un autre onglet »).
+  await page.evaluate(() => {
+    const k = "gestion-zwald-demo-v13";
+    const d = JSON.parse(localStorage.getItem(k));
+    const t = d.prestations.find((p) => p.libelle === "4 Islands by longtail, full day");
+    t.details = { ...t.details, saisons: [{ id: "h", nom: "Haute saison", du: "01-01", au: "12-31", annuel: true, prix: 1500 }] };
+    localStorage.setItem(k, JSON.stringify(d));
+  });
+  await page.reload();
+  await expect(ligne(page, ADULTE)).toContainText("Haute saison");
+  await expect(ligne(page, ADULTE)).toContainText(gestion.t("En ce moment {prix} ({periode})", { prix: "1'500 THB", periode: "Haute saison" }).slice(0, 12));
+  await mesurer(page);
+  // « Prendre » écrit le prix de la période, et la ligne ne se resignale pas.
+  await f(page, `prendre:${ADULTE}`).click();
+  await expect.poll(() => brouillon(gestion)).toEqual({ [ADULTE]: ["autre", 1500] });
+  await expect(f(page, `prendre:${ADULTE}`)).toHaveCount(0);
+
+  // Le tarif adulte retiré : la revue propose de retirer aussi l'option.
+  await f(page, "filtre-tout").click();
+  await expect(f(page, "filtre-tout")).toHaveAttribute("aria-pressed", "true");
+  await ouvrirPage(page, "4-islands");
+  await f(page, `masque:${ADULTE}`).click();
+  await f(page, "revoir").click();
+  const fenetre = gestion.dialogue();
+  await expect(fenetre).toContainText(gestion.t("Retirer toute l'option"));
+  await mesurer(page, ".px-fenetre");
+  await f(page, "retirer-option:4-islands:Join-in longtail").click();
+  await expect.poll(() => brouillon(gestion)).toMatchObject({ [ADULTE]: ["masque", null], [ENFANT]: ["masque", null] });
   await gestion.sain();
 });
 

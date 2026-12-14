@@ -247,7 +247,7 @@ ok((await s2.ecrit()) === 1700, "sans le droit des nets : le net de la ligne du 
 
 console.log("== Retour et rejeu ==");
 for (const f of apres) await db.exec(lire(f));
-horsEtatFinal("retour arrière et rejeu de la migration 350", 3);
+horsEtatFinal("retour arrière et rejeu de la migration 350", 4);
 for (const f of retoursApres(liste, MIG, W)) await db.exec(lire(f));
 await db.exec(lire(RETOUR));
 ok((await q("select count(*)::int n from pg_proc where proname in ('net_du_jour', 'saison_applicable', 'periode_du_service_change', 'net_suivi', 'suivre_nets_reservation', 'suivre_nets_lignes_document', 'groupe_ligne', 'ligne_enfant')"))[0].n === 0, "retour : les fonctions de la 350 sont parties");

@@ -121,19 +121,20 @@ const SITE = [
   ["sunset", "secret", "Sunset by longtail", "/tours/sunset/", [["Two hours", "Adult", 650, "Sunset by longtail, 2 hours"]], []],
   ["night-snorkel", "secret", "Night snorkelling", "/tours/night-snorkelling/", [["Join-in", "Adult", 900, "Night snorkelling trip"]], []],
   ["kayak", "secret", "Mangrove kayaking", "/tours/mangrove-kayaking/", [["Guided", "Adult", 500, null]], []],
-  ["taxi-krabi-airport", "taxi", "Krabi Airport", "/taxi/krabi-airport-koh-lanta/", [["Krabi Airport to Koh Lanta", "from", 2300, "Krabi Airport", true]], [["faq", "A private car from Krabi Airport starts at about 2,300 THB.", [0]]]],
-  ["taxi-ao-nang", "taxi", "Ao Nang", "/taxi/ao-nang-koh-lanta/", [["Ao Nang to Koh Lanta", "from", 2500, "Ao Nang", true]], []],
-  ["taxi-phuket", "taxi", "Phuket", "/taxi/phuket-koh-lanta/", [["Phuket Airport to Koh Lanta", "from", 4500, "Phuket Airport and town"]], []],
+  ["taxi-krabi-airport", "taxi", "Krabi Airport", "/taxi/krabi-airport-koh-lanta/", [["Krabi Airport to Koh Lanta", "From", 2300, "Krabi Airport", true]], [["faq", "A private car from Krabi Airport starts at about 2,300 THB.", [0]]]],
+  ["taxi-ao-nang", "taxi", "Ao Nang", "/taxi/ao-nang-koh-lanta/", [["Ao Nang to Koh Lanta", "From", 2500, "Ao Nang", true]], []],
+  ["taxi-phuket", "taxi", "Phuket", "/taxi/phuket-koh-lanta/", [["Phuket Airport to Koh Lanta", "From", 4500, "Phuket Airport and town"]], []],
 ];
 
 // Les pages telles que le site les publierait, chaque ligne reliée au tarif de la démonstration qui porte son libellé.
+export const MONNAIE_SITE_DEMO = "THB";
 export function pagesSitePrixDemo(prestations) {
   const trouver = (libelle) => (libelle && (prestations.find((p) => p.libelle === libelle) || {}).id) || null;
   return SITE.map(([id, marque, nom, url, lignes, phrases]) => {
     const l = lignes.map(([option, ligne, montant, libelle, about = false]) => ({
-      cle: marque === "taxi" ? `taxi|${id.replace("taxi-", "")}|${ligne}` : `${id}|${option}|${ligne}`,
+      cle: marque === "taxi" ? `taxi|${id.replace("taxi-", "")}|${ligne.toLowerCase()}` : `${id}|${option}|${ligne}`,
       option, ligne, montant, about, prestation: trouver(libelle),
     }));
-    return { id, marque, nom, url, appel: (l[0] || {}).cle || null, lignes: l, phrases: phrases.map(([ou, texte, cles], i) => ({ id: `${id}#${ou}.${i}`, ou, texte, cles: cles.map((n) => l[n].cle) })) };
+    return { id, marque, nom, url, appel: (l[0] || {}).cle || null, appel_fichier: (l[0] || {}).cle || null, lignes: l, phrases: phrases.map(([ou, texte, cles], i) => ({ id: `${id}#${ou}.${i}`, ou, texte, cles: cles.map((n) => l[n].cle) })) };
   });
 }

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import {
   lireListe, composer, comptes, enAttente, bloquees, revue, passeFiltre, passeRecherche, montantSaisi, tropLoin, etatBuild, lireErreur,
-  suivreMontants, citeMontant, raisonPhrase, tarifDe, refuseParLeSite,
+  texteAutomatique, montantsPermis, montantsCites, prixAppel, debutPeriode, citeMontant, raisonPhrase, raisonSaisie, tarifDe, refuseParLeSite,
 } from "../src/gestion/js/prix-site-calc.mjs";
 import { lireMontant } from "../src/gestion/js/montant-calc.mjs";
 
@@ -14,7 +14,7 @@ const ligne = (cle, montant, extra = {}) => {
   const [, option, nom] = cle.split("|");
   return { cle, option, ligne: nom, montant, about: false, mode: "fichier", montant_fichier: montant, prestation: `t-${cle}`, ...extra };
 };
-const listeBrute = (lignes, phrases = [], extra = {}) => ({ version: 1, construit_le: "2026-12-10T08:00:00Z", publication: null, pages: [{ id: "ile", marque: "secret", nom: "Île test", url: "/tours/ile/", appel: lignes[0].cle, lignes, phrases }], ...extra });
+const listeBrute = (lignes, phrases = [], extra = {}) => ({ version: 1, monnaie: "THB", construit_le: "2026-12-10T08:00:00Z", publication: null, pages: [{ id: "ile", marque: "secret", nom: "Île test", url: "/tours/ile/", appel: lignes[0].cle, lignes, phrases }], ...extra });
 const tarifs = (liste, prix = {}) => new Map(liste.pages.flatMap((p) => p.lignes).filter((l) => l.prestation).map((l) => [l.prestation, { prix: l.montantFichier, actif: true, libelle: l.option, partenaire: "Bateaux démo", entiteId: "e", partenaireId: "p", ...(prix[l.cle] || {}) }]));
 const etatVide = (extra = {}) => ({ rev: 0, publication: null, choix: [], phrases: [], historique: [], ...extra });
 const choix = (cle, mode, montant = null, extra = {}) => ({ cle, mode, montant, about: false, version: 1, vu_gestion: montant, vu_actif: true, le: "2026-12-10T08:00:00Z", par: "Nina", ...extra });
@@ -43,7 +43,7 @@ test("sans choix : le bouton suit les fichiers ; un écart avec Gestion est à r
   const vue = composeDe(etatVide(), { [E]: { prix: 800 } }, [ligne(A, 1000), ligne(E, 700), ligne(P, 6500, { prestation: null })]);
   assert.equal(trouve(vue, A).bouton, "gestion");
   assert.equal(trouve(vue, A).alerte, null);
-  assert.equal(trouve(vue, E).bouton, "autre");
+  assert.equal(trouve(vue, E).bouton, null, "personne n'a choisi : aucun bouton enfoncé sur un écart");
   assert.equal(trouve(vue, E).alerte, "ecart");
   assert.equal(trouve(vue, P).tarif.etat, "non_relie");
   assert.equal(trouve(vue, P).alerte, null);
@@ -101,7 +101,7 @@ test("un choix « Gestion » dont le tarif a bougé ou s'est éteint bloque la p
 test("revue : prix d'appel, option qui perd toutes ses lignes, page sans prix", () => {
   const vue = composeDe(etatVide({ choix: [choix(A, "masque"), choix(E, "masque")] }), {}, [ligne(A, 1000), ligne(E, 700), ligne(P, 6500)], []);
   const genres = revue(vue).avertissements.map((a) => a.genre + (a.option || ""));
-  assert.deepEqual(genres, ["optionJoin-in", "appel_disparait"]);
+  assert.deepEqual(genres, ["optionJoin-in", "appel"], "le site prend la première autre ligne adulte");
   assert.deepEqual(revue(composeDe(etatVide({ choix: [choix(A, "autre", 1100)] }))).avertissements.map((a) => [a.genre, a.avant, a.apres]), [["appel", 1000, 1100]]);
 });
 
@@ -159,7 +159,12 @@ test("une réécriture que le site écarterait bloque ; écartée après constru
   };
   assert.equal(revue(compose("", null)).manquantes.length, 0, "pas encore construit : rien à dire");
   assert.equal(revue(compose("Children: on request.", "p")).manquantes.length, 0);
-  assert.equal(revue(compose("", "p")).manquantes[0].raison, "ecartee");
+  // Écartée après construction : la ligne est à regarder, mais le reste se publie quand même.
+  const ecartee = compose("", "p");
+  assert.equal(revue(ecartee).manquantes.length, 0);
+  assert.equal(ecartee.phrases[0].ecartee, true);
+  assert.equal(trouve(ecartee, E).phraseEcartee, true);
+  assert.equal(revue(ecartee).aReecrire.length, 1);
 });
 
 test("toute la page retirée : un seul avertissement, le site la garde", () => {
@@ -184,6 +189,100 @@ test("recherche et filtres", () => {
   assert.ok(passeRecherche(trouve(vue, P), "boat"));
 });
 
+// ---------- Les constats de l'essai de bout en bout du 11.12.2026 ----------
+const BATEAU = "ile|Privé|1 to 4 people, the boat", PLUS = "ile|Privé|Each extra adult";
+const TOTAL = { id: "ile#note", ou: "option", texte: "Each extra adult adds 1,400 THB, so 5 adults pay 8,400 THB.", cles: [PLUS, BATEAU], montants: [{ valeur: 1400, termes: [[PLUS, 1]] }, { valeur: 8400, termes: [[BATEAU, 1], [PLUS, 1]] }] };
+
+test("E-02 : une réécriture qui cite un montant que la page ne montre plus bloque ; les lignes remises en vente la laissent", () => {
+  const meta = { id: "ile#meta", ou: "meta", texte: "From 1,000 THB, or 700 THB for a child.", cles: [A, E] };
+  const garde = (texte) => ({ id: "ile#meta", texte, source: meta.texte, version: 2 });
+  const vue = composeDe(etatVide({ choix: [choix(E, "demande"), choix(A, "autre", 1200)], phrases: [garde("From 1,000 THB with lunch.")] }), {}, undefined, [meta]);
+  const f = vue.phrases[0];
+  assert.deepEqual([f.requise, f.raison], [true, "montant"]);
+  assert.equal(raisonSaisie(f, "From 1,200 THB with lunch."), null);
+  assert.equal(raisonSaisie(f, "From THB 1,150."), "montant");
+  assert.equal(trouve(vue, E).phraseAFaire, true);
+  const publication = { id: "p", le: "2026-12-10T08:00:00Z", lignes: { [E]: { mode: "demande", montant: null, about: false } }, phrases: { "ile#meta": { texte: "From 1,000 THB.", source: meta.texte } } };
+  const remise = revue(composeDe(etatVide({ publication, phrases: [garde("From 1,000 THB.")] }), {}, undefined, [meta]));
+  assert.deepEqual([remise.requises, remise.suivent.map((x) => x.abandonnee)], [[], []], "le site montre déjà ce texte : rien à dire");
+  assert.deepEqual(montantsCites("1,400 or 1,600 THB, ฿200, 300 baht", "THB"), [1400, 1600, 200, 300]);
+  assert.deepEqual(montantsCites("1,400 THB", ""), [], "sans monnaie annoncée, rien n'est deviné");
+});
+
+test("E-03 : les totaux d'une phrase suivent comme sur le site", () => {
+  const lignes = [ligne(BATEAU, 7000), ligne(PLUS, 1400)];
+  const vue = composeDe(etatVide({ choix: [choix(BATEAU, "autre", 7500), choix(PLUS, "autre", 1550)] }), {}, lignes, [TOTAL]);
+  assert.equal(revue(vue).suivent[0].morceaux.map((m) => m.t).join(""), "Each extra adult adds 1,550 THB, so 5 adults pay 9,050 THB.");
+  assert.deepEqual([...montantsPermis(vue.phrases[0], vue.parCle)].sort((a, b) => a - b), [1550, 7500, 9050]);
+});
+
+test("une phrase que le site retirerait (montant disparu, deux montants devenus égaux) est à réécrire", () => {
+  const p = { id: "ile#meta", ou: "meta", texte: "Adults 1,000 THB, children 700 THB. Lunch included.", cles: [A, E] };
+  const egaux = composeDe(etatVide({ choix: [choix(E, "autre", 1000)] }), {}, undefined, [p]);
+  assert.equal(egaux.phrases[0].auto.texte, "Lunch included.");
+  assert.equal(revue(egaux).manquantes[0].raison, "vide");
+});
+
+test("E-05 : les tournures annoncées par le site sont refusées avant de publier, espaces doubles compris", () => {
+  const { liste } = lireListe(listeBrute([ligne(A, 1000)], [], { refus: [["in Koh Lanta", "\\bin Koh Lanta\\b", "i"], ["cassé", "(", ""], null] }));
+  assert.equal(liste.refus.length, 1);
+  assert.equal(refuseParLeSite("Karts in  Koh Lanta", liste.refus), "in Koh Lanta");
+  assert.equal(refuseParLeSite("Karts on the island", liste.refus), "");
+});
+
+test("E-06 : retirer le tarif adulte laisse l'enfant seul, l'écran le dit", () => {
+  const vue = composeDe(etatVide({ choix: [choix(A, "masque")] }), {}, [ligne(A, 1000), ligne(E, 700, { appel_possible: false }), ligne(P, 6500)], []);
+  const a = revue(vue).avertissements.find((x) => x.genre === "enfant_seul");
+  assert.deepEqual([a.option, a.lignes.map((l) => l.cle)], ["Join-in", [E]]);
+});
+
+test("E-07 : un seul avertissement de prix d'appel par page, avec le nouveau prix, et les changements groupés", () => {
+  const vue = composeDe(etatVide({ choix: [choix(A, "demande"), choix(E, "autre", 800)] }), {}, [ligne(A, 1000), ligne(E, 700, { appel_possible: false }), ligne(P, 6500)], []);
+  const r = revue(vue);
+  assert.equal(r.pages.length, 1);
+  assert.equal(r.pages[0].changements.length, 2);
+  assert.deepEqual(r.avertissements.filter((a) => a.genre.startsWith("appel")).map((a) => [a.genre, a.avant, a.apres]), [["appel", 1000, 6500]]);
+  assert.equal(prixAppel({ appel: null, lignes: [] }, "affiche"), null);
+});
+
+test("E-11 : la recherche prend chaque mot ; une ligne qui n'a jamais eu de tarif chiffré n'alerte pas ; l'autre tarif d'une ligne se voit", () => {
+  const vue = composeDe();
+  assert.ok(passeRecherche(trouve(vue, P), "boat île"));
+  assert.ok(!passeRecherche(trouve(vue, P), "boat montagne"));
+  assert.equal(composeDe(etatVide(), { [A]: { prix: null } }, [ligne(A, 5000, { about: true })], []).lignes[0].alerte, null);
+  const { liste } = lireListe(listeBrute([ligne(A, 1000, { aussi: ["t-soir"] })]));
+  const t = tarifs(liste);
+  t.set("t-soir", { prix: 1200, actif: true, libelle: "Soir" });
+  const l = composer({ liste, etat: etatVide(), tarifs: t }).lignes[0];
+  assert.deepEqual([l.ecart, l.aussiDiff.map((x) => [x.libelle, x.prix])], [true, [["Soir", 1200]]]);
+});
+
+// ---------- Tarif à périodes ----------
+const HAUTE = { id: "h", nom: "Haute saison", du: "12-20", au: "01-10", annuel: true, prix: 1300 };
+const enSaison = (etat, ajd, montant = 1000) => {
+  const { liste } = lireListe(listeBrute([ligne(A, montant)]));
+  return composer({ liste, etat, tarifs: tarifs(liste, { [A]: { prix: 1000, details: { saisons: [HAUTE] } } }), ajd }).lignes[0];
+};
+
+test("tarif à périodes : « Gestion » publie le prix habituel, la période en cours se signale puis se répond", () => {
+  assert.equal(enSaison(etatVide(), "2026-12-14").alerte, null);
+  const l = enSaison(etatVide(), "2026-12-22");
+  assert.deepEqual([l.alerte, l.courant, l.tarif.prix, l.periode.nom], ["saison", 1300, 1000, "Haute saison"]);
+  // Choisi avant la période : à regarder. Répondu pendant la période : plus rien.
+  const avant = etatVide({ choix: [choix(A, "gestion", 1000, { le: "2026-12-01T05:00:00Z" })] });
+  assert.equal(enSaison(avant, "2026-12-22").alerte, "saison");
+  const pendant = etatVide({ choix: [choix(A, "autre", 1000, { le: "2026-12-21T05:00:00Z" })] });
+  assert.equal(enSaison(pendant, "2027-01-05").alerte, null);
+  assert.equal(debutPeriode(HAUTE, "2027-01-05"), "2026-12-20");
+});
+
+test("tarif à périodes : un prix de période resté après elle se signale", () => {
+  const etat = etatVide({ choix: [choix(A, "autre", 1300, { vu_gestion: 1000, le: "2026-12-22T05:00:00Z" })] });
+  assert.equal(enSaison(etat, "2026-12-30", 1300).alerte, null);
+  const apres = enSaison(etat, "2027-02-01", 1300);
+  assert.deepEqual([apres.alerte, apres.periodeFinie.nom, apres.courant], ["saison_finie", "Haute saison", 1000]);
+});
+
 test("montants : jamais ambigu, entier et plus grand que zéro", () => {
   const lu = (t) => montantSaisi(t, lireMontant);
   assert.deepEqual(lu("1800"), { valeur: 1800 });
@@ -205,11 +304,13 @@ test("montants : jamais ambigu, entier et plus grand que zéro", () => {
 test("montants dans une phrase : tous les séparateurs, jamais un morceau d'un autre nombre, un seul passage", () => {
   for (const t of ["From 1000 THB", "From 1,000 THB.", "1’000 baht", "1 000 THB", "(1.000)"]) assert.ok(citeMontant(t, 1000), t);
   for (const t of ["11,000 THB", "1,000,000", "10000", "21000", "1,0001"]) assert.ok(!citeMontant(t, 1000), t);
-  const l = (avant, apres) => ({ montantFichier: avant, affiche: { t: "prix", montant: apres } });
-  const dire = (t, lignes) => suivreMontants(t, lignes).map((m) => m.t).join("");
-  assert.equal(dire("1,000 or 1,100", [l(1000, 1100), l(1100, 1200)]), "1,100 or 1,200", "un montant remplacé n'est pas remplacé une seconde fois");
-  assert.equal(dire("From 1000 THB", [l(1000, 1250)]), "From 1250 THB", "l'écriture sans séparateur est gardée");
-  assert.equal(dire("1,000", [l(1000, 1000), l(1000, 900)]), "1,000", "la première ligne qui porte le montant décide");
+  const dire = (texte, ...paires) => {
+    const lignes = new Map(paires.map(([avant, apres], i) => [`c${i}`, { cle: `c${i}`, montantFichier: avant, affiche: { t: "prix", montant: apres } }]));
+    return texteAutomatique({ texte, cles: [...lignes.keys()], monnaie: "THB" }, lignes).texte;
+  };
+  assert.equal(dire("1,000 THB or 1,100 THB", [1000, 1100], [1100, 1200]), "1,100 THB or 1,200 THB", "un montant remplacé n'est pas remplacé une seconde fois");
+  assert.equal(dire("From 1000 THB", [1000, 1250]), "From 1,250 THB", "écrit comme le site l'écrit");
+  assert.equal(dire("1,000 THB", [1000, 1000], [1000, 900]), "1,000 THB", "la première ligne qui porte le montant décide");
   assert.equal(raisonPhrase({ texte: "a 700" }, { texte: "a 700 ", source: "a 700" }, [700]), "vide", "inchangée");
 });
 
