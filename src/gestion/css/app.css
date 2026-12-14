@@ -816,7 +816,7 @@ kbd { display: inline-block; min-width: 1.6em; padding: 1px 8px; font: inherit; 
 
 /* Recherche de client */
 /* La liste déroulante remplacée par un choix avec recherche (le reste du style : liste-cherchable.css, à la demande). */
-select.liste-native { position: absolute; width: 1px; min-width: 0; height: 1px; min-height: 0; margin: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+select.liste-native.liste-native { position: absolute; width: 1px; min-width: 0; height: 1px; min-height: 0; margin: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; }
 .combo { position: relative; }
 .combo-liste { position: absolute; z-index: 40; left: 0; right: 0; max-height: 340px; margin: 4px 0 0; padding: 4px; overflow-y: auto; list-style: none; background: var(--surface); border: 1px solid var(--bord-fort); border-radius: var(--rayon); }
 .combo-liste li { display: flex; flex-direction: column; justify-content: center; min-height: 44px; padding: 8px 12px; border-radius: var(--rayon-controle); cursor: pointer; }

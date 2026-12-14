@@ -104,6 +104,15 @@ function decorer(select) {
   if (etiquette) {
     if (!etiquette.id) etiquette.id = `liste-etiquette-${++suite}`;
     bouton.setAttribute("aria-labelledby", `${etiquette.id} ${bouton.id}`);
+    // Toucher l'intitulé ne doit pas ouvrir la liste du téléphone derrière le bouton.
+    if (!etiquette.dataset.liste) {
+      etiquette.dataset.liste = "1";
+      etiquette.addEventListener("click", (e) => {
+        if (!decorees.has(select) || (e.target.closest && e.target.closest("button"))) return;
+        e.preventDefault();
+        decorees.get(select).bouton.focus();
+      });
+    }
   } else if (select.getAttribute("aria-label")) bouton.setAttribute("aria-label", select.getAttribute("aria-label"));
 
   // Une valeur posée par le code (select.value = …) ne change rien dans la page : on l'entend ici pour que le bouton la montre.
