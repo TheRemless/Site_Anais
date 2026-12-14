@@ -72,7 +72,7 @@ for (const [ecran, viewport] of [["ordinateur", ORDINATEUR], ["téléphone", TEL
       await ouvrirAFaire();
       await expect(page.locator(".aj-afaire [data-groupe^='auto-']").first()).toBeVisible();
       // Plus de deux choses d'une même règle se rangent sous elle : on déplie celle des messages.
-      const groupeMessages = page.locator(".aj-afaire .auto-groupe > button[aria-expanded='false']", { hasText: "préparer" });
+      const groupeMessages = page.locator(".aj-afaire .auto-groupe > button[aria-expanded='false']", { hasText: "Message «" });
       if (await groupeMessages.count()) await groupeMessages.first().click();
       const ligneMessage = page.locator(".aj-afaire .auto-item", { has: page.locator(".auto-geste", { hasText: gestion.t("Préparer") }) }).first();
       const cleMessage = await ligneMessage.getAttribute("data-cle");
