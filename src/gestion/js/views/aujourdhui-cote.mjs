@@ -204,9 +204,11 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
   // D5 (fiche dossier, PR 487) : une facture partie puis modifiée revient dans « À faire ». Seulement avec le droit d'écrire les documents, comme
   // « Renvoyer la facture » de la fiche ; jamais en Taxi (pas de facture). Lue dans les documents déjà en mémoire (ceux des départs proches,
   // chargés plus bas, et ceux des dossiers ouverts) : le code qui la reconnaît se charge à la demande, hors du premier écran.
+  // Coupé dans « Mes automatismes » (déjà automatique) : la fiche du dossier le dit toujours.
+  const integres = reglages().automatismes_integres || {};
   const renvoisPermis = !taxi && peut("documents.ecrire");
   const lireRenvois = async () => {
-    if (!renvoisPermis) return;
+    if (!renvoisPermis || integres.factures === false) return;
     // dossier.mjs (déjà téléchargé et chargé au repos comme écran d'avance) porte etatEnvoi et factureARenvoyer : pas de module neuf (voir plus haut).
     const { etatEnvoi, factureARenvoyer } = await import("./dossier.mjs");
     if (!vivante()) return;
@@ -216,6 +218,8 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
     dessiner();
   };
   let encaisseJour = null;
+  // « Mes automatismes » (14.12.2026) : ce que les règles de l'entreprise demandent aujourd'hui. Sans règle, rien n'est chargé.
+  let automatismes = null;
 
   // ---- Les données, tout de suite : rien n'attend le réseau ----
   const rs = liste || [];
@@ -335,9 +339,10 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
     const dejaRendus = new Set(d.remboursements.map((x) => x.dossierId));
     // « a_rembourser » (dossier annulé à rembourser) est déjà dans le groupe des remboursements : il n'est pas redit ici.
     const suivi = suiviDe().filter((t) => t.type !== "a_rembourser" && (voirArgent || t.type === "devis_relance" || t.type === "facture_a_renvoyer") && !(t.type === "trop_percu" && dejaRendus.has(t.resume.dossier.id)));
-    const contrats = peut("partenaires.lire") && moduleActif("partenaires") && !taxi ? contratsAEcheance(etat.db.partenaires, ajd) : [];
-    const n = groupes.reduce((s, g) => s + g.items.reduce((m, x) => m + (x.n || 1), 0), 0) + taches.length + suivi.length + contrats.length;
-    const lignes = [];
+    const contrats = integres.contrats !== false && peut("partenaires.lire") && moduleActif("partenaires") && !taxi ? contratsAEcheance(etat.db.partenaires, ajd) : [];
+    const auto = automatismes ? automatismes.rendu(dessiner) : null;
+    const n = groupes.reduce((s, g) => s + g.items.reduce((m, x) => m + (x.n || 1), 0), 0) + taches.length + suivi.length + contrats.length + (auto ? auto.n : 0);
+    const lignes = auto ? [...auto.noeuds] : [];
     for (const g of groupes) lignes.push(groupeHtml(g));
     const ligneSuivi = (t) => h("li", { class: "aj-item" }, h("a", { class: "aj-item-corps", href: `#/dossier/${t.resume.dossier.id}` }, h("span", null, nomClient(t.resume.client), " ", h("small", null, t.resume.dossier.ref)), h("small", { class: enRetard(t) || t.type === "trop_percu" ? "alerte" : "" }, phrase(t, reglages()))), gesteSuivi(t));
     // Les soldes en retard (Agence) d'abord, ensemble : « N soldes à relancer » de « Préparé pour vous » y mène.
@@ -414,6 +419,10 @@ export async function monterCote({ liste, cote, prepTel, memoire, rafraichir, re
     if (nAfaire !== dernier) { dernier = nAfaire; compteurs({ afaire: nAfaire || null }); }
   }
   dessiner();
+  if ((reglages().automatismes || []).length && peut("dossiers.lire")) import("./automatismes-afaire.mjs")
+    .then((m) => m.preparerAutomatismes(liste))
+    .then((a) => { automatismes = a; dessiner(); })
+    .catch((e) => { console.error(e); toast(tr("Vos automatismes n'ont pas pu se charger. Rechargez la page."), true); });
   // ---- Ce qui demande une lecture : l'argent du jour, les vouchers modifiés, les factures à renvoyer (après l'affichage) ----
   if (voirArgent && !taxi) paiementsPeriode(`${ajd.slice(0, 7)}-01`, finDuMois(ajd)).then((ps) => { encaisseJour = C.encaisseDuJour(ps, ajd, (id) => (resumeDossier(id) || {}).devise || reglages().devise); dessiner(); }).catch(() => {});
   if (excursions && reservationsActives && peut("dossiers.lire")) {

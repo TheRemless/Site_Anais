@@ -455,6 +455,7 @@
    "statut": "propose"
   },
   "comptabilite_reponses": {"cle": "paiement:{paiements}", "empreinte": "{marque}", "reponse": "normal", "jusqua": null},
+  "automatismes_faits": {"cle": "a_semis:{dossiers}:{marque}", "statut": "fait"},
   "banque_questions": {
    "mouvements": [
     "{banque_mouvements}"

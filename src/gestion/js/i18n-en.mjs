@@ -4787,3 +4787,7 @@ for (const [k, v] of Object.entries(EN_PROCEDURES)) if (!(k in EN)) EN[k] = v;
 // Briques réglables par l’agence (types de partenaires, genres de service, choix avec recherche) : traductions à part, sans remplacer une clé déjà là.
 import { EN_BRIQUES } from "./i18n-en-briques.mjs";
 for (const [k, v] of Object.entries(EN_BRIQUES)) if (!(k in EN)) EN[k] = v;
+
+// « Mes automatismes » (rappels écrits par l'agence) : traductions à part, sans remplacer une clé déjà là.
+import { EN_REGLES } from "./i18n-en-regles.mjs";
+for (const [k, v] of Object.entries(EN_REGLES)) if (!(k in EN)) EN[k] = v;

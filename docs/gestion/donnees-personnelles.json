@@ -1633,6 +1633,18 @@
    },
    "neutres": []
   },
+  "automatismes_faits": {
+   "personnes": [
+    "client",
+    "employé"
+   ],
+   "rattachement": "dossier_id (la marque part avec son dossier) ; cree_par : qui a noté fait ou écarté",
+   "colonnes": {},
+   "neutres": [
+    "cle",
+    "statut"
+   ]
+  },
   "comptabilite_reponses": {
    "personnes": [
     "client",

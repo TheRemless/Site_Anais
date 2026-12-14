@@ -205,6 +205,7 @@ const METIER = {
   // Un paiement retiré garde l'identifiant du paiement d'origine (unique) : une personne et une autre ne partagent pas le même.
   paiements_retires: ({ o, n }) => ({ paiement_id: uid(o, 7000 + n) }),
   comptabilite_reponses: ({ id }) => ({ cle: `net:${id("reservations_nets")}`, empreinte: "x", reponse: "normal", jusqua: undefined }),
+  automatismes_faits: ({ id }) => ({ cle: `a_semis:${id("dossiers")}:2026-03-05`, statut: "fait" }),
   banque_comptes: ({ n }) => (n ? null : {}),
   banque_comptes_secrets: ({ n }) => (n ? null : {}),
   banque_rapprochements: ({ p }) => ({ apprendre: { nom: `${p.prenom} ${p.nom}` } }),
