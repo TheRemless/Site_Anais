@@ -294,11 +294,18 @@ async function supprimerTrajet(t, apres) {
     }
     return;
   }
-  if (!(await confirmer(tr("Supprimer définitivement le trajet {de} → {vers} de {depart} et ses prix nets ? Aucun service ne l'utilise. Cette suppression ne peut pas être annulée.", { de: t.de, vers: t.vers, depart: t.depart || "—" }), tr("Supprimer définitivement"), true))) return;
+  const { corbeilleDisponible, toastSupprime } = await import("./corrections.mjs");
+  const recuperable = await corbeilleDisponible();
+  const quoi = { de: t.de, vers: t.vers, depart: t.depart || "—" };
+  const message = recuperable
+    ? tr("Supprimer le trajet {de} → {vers} de {depart} et ses prix nets ? Aucun service ne l'utilise. Vous pourrez le récupérer pendant 90 jours dans la corbeille des partenaires.", quoi)
+    : tr("Supprimer définitivement le trajet {de} → {vers} de {depart} et ses prix nets ? Aucun service ne l'utilise. Cette suppression ne peut pas être annulée.", quoi);
+  if (!(await confirmer(message, recuperable ? tr("Supprimer") : tr("Supprimer définitivement"), true))) return;
   try {
     await supprimer("trajets", t.id);
-    toast(tr("Trajet supprimé."));
     apres(null);
+    if (recuperable) toastSupprime(tr("Trajet supprimé."), t.id);
+    else toast(tr("Trajet supprimé."));
   } catch (err) {
     toast(tr("Suppression impossible : {message}", { message: err.message }), true);
   }

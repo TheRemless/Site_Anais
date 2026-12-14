@@ -715,6 +715,8 @@ async function supprimerBrut(table, id) {
   const avant = etat.brut[table].find((x) => x.id === id);
   await etat.store.supprimer(table, id);
   etat.brut[table] = etat.brut[table].filter((x) => x.id !== id);
+  // Comme la base (on delete cascade) : le net d'une réservation part avec elle.
+  if (table === "reservations") etat.brut.reservations_nets = (etat.brut.reservations_nets || []).filter((x) => x.reservation_id !== id);
   if ((table === "documents" || table === "paiements" || table === "reservations") && avant && avant.dossier_id) await actualiserResume(avant.dossier_id);
   if (table === "dossiers") {
     etat.brut.documents = etat.brut.documents.filter((d) => d.dossier_id !== id);

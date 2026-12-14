@@ -952,7 +952,7 @@ function ficheDossierVue(id, composer = null) {
       if (estSuperAdmin() && etat.store.viderFichiers) etat.store.viderFichiers().catch(() => {});
       // Depuis le panneau, on reste sur la liste telle qu'elle est (« Par date », filtre).
       composer ? rafraichir() : naviguer("#/dossiers");
-      toast(tr("Dossier supprimé."));
+      (await import("./annuler-suppression.mjs")).dossierSupprime(d.id);
     }
   };
   // D19 (lot Listes, branché à l'assemblage) : le client sans numéro prévenu par l'hôtel. La note n'est pas un envoi : le voucher reste à envoyer.

@@ -1,7 +1,7 @@
 // Le formulaire d'un message type, et les usages créés par l'agence (14.12.2026). Chargé à l'ouverture depuis l'écran Messages (messages.mjs) :
 // l'usage se choisit ou se crée, les variables s'insèrent par des boutons (champs de l'agence compris) et le message se lit rempli avec un
 // dossier d'exemple, avant d'enregistrer.
-import { reglages, enregistrerReglages, thaiPresent } from "../etat.mjs";
+import { reglages, enregistrerReglages, thaiPresent, naviguer } from "../etat.mjs";
 import { h, champ, modal, confirmer, toast, icone } from "../ui.mjs";
 import { tr, N_, pluriel } from "../i18n.mjs";
 import { uid } from "../defauts.mjs";
@@ -125,7 +125,13 @@ export function formulaireMessage(m, apres) {
       // Supprimer le seul message d'un usage fait revenir le modèle de départ : on le dit, et on renvoie vers « Proposer ce message ».
       const defautRevient = defautsEntreprise().some((d) => d.cle === m.cle && d.langue === m.langue && !messagesTypes().some((x) => x.id !== m.id && x.cle === m.cle && x.langue === m.langue));
       const texte = defautRevient ? tr("Supprimer « {titre} » ? Le modèle de départ de cet usage sera de nouveau proposé à sa place. Pour ne plus rien proposer, décochez plutôt « Proposer ce message ».", { titre: m.titre }) : tr("Supprimer « {titre} » ?", { titre: m.titre });
-      if (await confirmer(texte, tr("Supprimer"), true)) { await enregistrerReglages({ ...reglages(), messages: messagesTypes().filter((x) => x.id !== m.id) }); apres(); }
+      if (await confirmer(texte, tr("Supprimer"), true)) {
+        const rang = messagesTypes().findIndex((x) => x.id === m.id);
+        const avant = messagesTypes()[rang];
+        await enregistrerReglages({ ...reglages(), messages: messagesTypes().filter((x) => x.id !== m.id) });
+        apres();
+        if (avant) (await import("./annuler-suppression.mjs")).messageSupprime(avant, rang, () => naviguer(location.hash));
+      }
     } }, tr("Supprimer")) : null, h("button", { class: "principal", type: "submit" }, tr("Enregistrer")))
   );
 }
