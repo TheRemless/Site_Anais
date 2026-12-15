@@ -775,6 +775,7 @@ export async function vueBanque({ integre = null } = {}) {
       if (a.lecture !== lecture) {
         a.noeud.querySelector(".banque-panneau-proposes").replaceWith(blocProposes(m));
         a.noeud.querySelector(".banque-panneau-doute").replaceWith(blocDoute(m));
+        a.noeud.querySelector(".banque-panneau-discuter").replaceWith(blocDiscuter(m));
         a.noeud.querySelector(".banque-fiche-mvt .banque-statut").replaceWith(etiquetteStatut(m));
         a.lecture = lecture;
       }
@@ -858,6 +859,8 @@ export async function vueBanque({ integre = null } = {}) {
     bloc.append(section);
     return bloc;
   }
+  // Le bouton du bas : avec un doute, il est déjà sous la question. Redessiné avec elle.
+  const blocDiscuter = (m) => h("div", { class: "banque-panneau-discuter" }, ecrit && !m.masque && m.statut !== "rapproche" && m.statut !== "ignore" && assistantIci() && !doutesDe(m).length ? boutonDiscuter(m, "banque-discuter") : null);
   function contenuPanneau(m) {
     const propositions = propositionsDe(m);
     const valides = validesDe(m);
@@ -882,8 +885,7 @@ export async function vueBanque({ integre = null } = {}) {
       valides.length ? section(tr("Ce qui l'explique"), blocValide(m, valides)) : null,
       m.statut === "ignore" ? section(tr("Ignoré"), h("p", { class: "banque-note" }, m.note || "—", agit ? h("button", { type: "button", class: "lien", onclick: () => agir(() => rpcReleve("banque_rouvrir", { p_mouvement: m.id }), tr("Mouvement rouvert")) }, tr("Rouvrir")) : null)) : null,
       preparee ? null : expliquer,
-      // Avec un doute, le bouton est déjà sous la question.
-      agit && ouvert && assistantIci() && !doutesDe(m).length ? boutonDiscuter(m, "banque-discuter") : null,
+      blocDiscuter(m),
       m.masque || !capacite("justificatifs") ? null : section(tr("Justificatif"), blocJustif(m)),
       valides.length ? section(tr("Historique"), h("ul", { class: "banque-historique" }, valides.map((r) => h("li", null, h("time", null, r.decide_le ? formatDate(r.decide_le.slice(0, 10)) : ""), " ", tr("Validé : {nature} ({origine})", { nature: tr(NOM_CIBLE[r.cible] || r.cible), origine: { regle: tr("règle"), contrepartie: tr("compte connu"), ia: tr("proposition de l'IA"), personne: tr("saisie") }[r.origine] || r.origine }))))) : null);
   }
