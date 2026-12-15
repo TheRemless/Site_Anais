@@ -2,3 +2,4 @@ User-agent: *
 Allow: /
 
 Sitemap: https://zwaldtravelplanner.com/sitemap.xml
+Sitemap: https://zwaldtravelplanner.com/sitemap-anciennes-adresses.xml
