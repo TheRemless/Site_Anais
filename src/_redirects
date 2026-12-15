@@ -14,6 +14,8 @@ https://www.zwaldtravelplanner.com/gestion         https://gestion.zwaldtravelpl
 # Le QR code de l'affiche pointe sur /secret/ : ces règles doivent rester en place.
 /secret                 https://secrettravelandtour.com/              301!
 /secret/                https://secrettravelandtour.com/              301!
+# L'excursion Talabeng a changé d'adresse sur le nouveau site : viser l'arrivée directement (une seule redirection).
+/secret/koh-talabeng-koh-bubu/  https://secrettravelandtour.com/tours/kayak/  301!
 /secret/*               https://secrettravelandtour.com/tours/:splat  301!
 /taxi                   https://secrettravelandtour.com/taxi/         301!
 /taxi/*                 https://secrettravelandtour.com/taxi/:splat   301!
