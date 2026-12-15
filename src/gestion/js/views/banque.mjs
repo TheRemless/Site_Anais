@@ -844,11 +844,19 @@ export async function vueBanque({ integre = null } = {}) {
   const doutesDe = (m) => (m.masque || (m.statut !== "a_expliquer" && m.statut !== "propose") ? [] : ((ecran.d && ecran.d.questions) || []).filter((q) => q.statut === "ouverte" && q.mouvements.includes(m.id)));
   const boutonDiscuter = (m, classe) => h("div", { class: classe }, h("button", { type: "button", class: "secondaire", onclick: () => discuter(m) }, icone("assistant", 18), tr("En discuter avec l'Assistant")), h("p", { class: "aide" }, tr("L'Assistant lit ce mouvement, cherche avec vous et prépare le classement. Vous validez ici.")));
   function blocDoute(m) {
+    const bloc = h("div", { class: "banque-panneau-doute" });
     const doutes = doutesDe(m);
-    return h("div", { class: "banque-panneau-doute" }, doutes.length ? sectionPanneau(tr("L'IA hésite"),
+    if (!doutes.length) return bloc;
+    const section = sectionPanneau(tr("L'IA hésite"),
       doutes.map((q) => h("p", { class: "banque-doute-texte" }, lisible(q.question))),
       h("p", { class: "aide" }, tr("Validez, expliquez autrement ou ignorez le mouvement : la question disparaît.")),
-      ecrit && assistantIci() ? boutonDiscuter(m, "banque-doute-discuter") : null) : null);
+      ecrit && assistantIci() ? boutonDiscuter(m, "banque-doute-discuter") : null);
+    // Sur téléphone, la feuille donne le focus à son bouton principal, plus bas : elle s'ouvrirait sous la question.
+    const titreDoute = section.querySelector("h3");
+    titreDoute.tabIndex = -1;
+    titreDoute.dataset.autofocus = "";
+    bloc.append(section);
+    return bloc;
   }
   function contenuPanneau(m) {
     const propositions = propositionsDe(m);
