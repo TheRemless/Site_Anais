@@ -184,3 +184,14 @@ test("Comptes connus : reconnus par le numéro et la banque, sinon par le nom", 
   assert.equal(nomConnu(contrepartieConnue({ contrepartie: { nom: "Societe  Essai" } }, connues)), "Partenaire Essai");
   assert.equal(contrepartieConnue({ contrepartie: {} }, connues), null);
 });
+
+test("comptes connus : sans compte appris, le numéro de la fiche partenaire donne le nom, sauf doute entre deux partenaires", async () => {
+  const { partenaireDuCompte } = await import("../src/gestion/js/banque-connus.mjs");
+  const partenaires = [{ id: "a", nom: "Kayak exemple" }, { id: "b", nom: "Taxi exemple" }];
+  const m = { contrepartie: { compte: "0147000123456" } };
+  const fiche = (partenaire_id, numero) => ({ partenaire_id, banque: { banque: "KBANK", numero } });
+  assert.equal(partenaireDuCompte(m, [fiche("a", "700-012345-6")], partenaires), "Kayak exemple");
+  assert.equal(partenaireDuCompte(m, [fiche("a", "700-012345-6"), fiche("b", "7000123456")], partenaires), "", "deux fiches : on ne devine pas");
+  assert.equal(partenaireDuCompte(m, [fiche("a", "12345")], partenaires), "", "moins de six chiffres");
+  assert.equal(partenaireDuCompte({ contrepartie: {} }, [fiche("a", "7000123456")], partenaires), "");
+});

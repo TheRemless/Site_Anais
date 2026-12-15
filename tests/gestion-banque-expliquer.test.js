@@ -97,9 +97,8 @@ test("numéro de compte : jamais en clair, quatre derniers chiffres seulement", 
   assert.equal(masquerNumeros("CH93 0076 2011 6238 5295 7"), "…2957");
   assert.equal(masquerNumeros("CHQ 4567890"), "CHQ …90");
   assert.equal(masquerNumeros("du 02-12-2026 et du 2026-12-02"), "du 02-12-2026 et du 2026-12-02");
-  // La ligne sans contrepartie lue et les questions de l'IA passent aussi par le masque.
+  // La ligne sans contrepartie lue passe aussi par le masque.
   assert.match(VUE, /\|\| masquerNumeros\(m\.description\);/);
-  assert.match(VUE, /: masquerNumeros\(m\.description\)\)\)\)\)\),/);
   // La fenêtre « Expliquer » et la liste passent par le masque.
   // Le panneau du mouvement (refonte) passe le libellé du relevé par le masque ; aucun libellé brut ne s'affiche.
   assert.match(VUE, /`\$\{m\.code\} · \$\{masquerNumeros\(m\.description\)\}`/);

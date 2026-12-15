@@ -1,8 +1,8 @@
 // Banque (module « banque », option payante, migrations 200 à 206, 01.12.2026) : le relevé du mois importé et contrôlé par le code,
-// chaque mouvement rapproché (l'IA propose, la personne valide d'un clic ou en lot), les questions de l'IA, le registre des dépenses et la
+// chaque mouvement rapproché (l'IA propose, la personne valide d'un clic ou en lot), ses doutes sous les mouvements concernés, le registre des dépenses et la
 // vue du mois prête pour la fiduciaire.
 // En tête, l'équation du mois : solde de départ + entrées − sorties = solde final, et où en est le rapprochement.
-// Droits : « banque.voir » lit tout ; « banque.rapprocher » importe (avec « salaires.voir »), valide, répond, tient les dépenses ; « banque.regler » gère les comptes.
+// Droits : « banque.voir » lit tout ; « banque.rapprocher » importe (avec « salaires.voir »), valide, tient les dépenses ; « banque.regler » gère les comptes.
 // Un mouvement classé « salaire » propose de créer la fiche de salaire (module Salaires) : lienSalaire() de banque-calc.mjs.
 // Sans « salaires.voir », une ligne de salaire arrive « masque » : le montant seul, aucun geste (la base les refuse, migration 213), et
 // l'import d'un relevé est fermé (la fonction « banque » le refuse).
@@ -28,7 +28,7 @@ import {
   STATUTS_MOUVEMENT, TYPES_PART, TITRES_CONTROLE, propositionsParMouvement, validesParMouvement, mouvementsFiltres, compteParStatut, lotsSurs,
   lienSalaire, lotsIaAffiches, restesFiches, lotsCompatibles, resteMouvement, blocageProposition, syntheseMois, csvMois, texteControle, moisDecale, DETAIL_SALAIRE, adresseBanque, datesLisibles, deviseCompteProposee,
 } from "../banque-calc.mjs";
-import { contrepartieConnue, nomConnu, GENRES_CONNUS } from "../banque-connus.mjs";
+import { contrepartieConnue, nomConnu, partenaireDuCompte, GENRES_CONNUS } from "../banque-connus.mjs";
 import { attenduFiche, masquerNumeros, entitesOrganisation, fichesCandidates, paiementsCandidats, AVEC_FICHE, MANQUE_FICHE, refusLisible } from "../banque-fiches.mjs";
 
 const CSS = "css/banque.css";
@@ -154,7 +154,7 @@ export async function vueBanque({ integre = null } = {}) {
   const categorieProposee = (c) => voitSalaires || c.cle !== "salaires";
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   const moisAvant = moisDecale(aujourdhui().slice(0, 7), -1);
-  const ecran = { ouvert: null, comptes: null, compteId: params.get("compte") || null, periode: integre ? integre.mois : /^\d{4}-\d{2}$/.test(params.get("mois") || "") ? params.get("mois") : moisAvant, onglet: params.get("vue") || "mouvements", filtre: "a_traiter", recherche: "", choisis: new Set(), d: null, occupe: false };
+  const ecran = { ouvert: null, comptes: null, compteId: params.get("compte") || null, periode: integre ? integre.mois : /^\d{4}-\d{2}$/.test(params.get("mois") || "") ? params.get("mois") : moisAvant, onglet: ["depenses", "mois"].includes(params.get("vue")) ? params.get("vue") : "mouvements", filtre: "a_traiter", recherche: "", choisis: new Set(), d: null, occupe: false };
 
   // Quitter l'écran avec une explication commencée (menu, recherche, retour) demande d'abord : app.mjs lit cette garde.
   // Un classement préparé par l'Assistant : la ligne s'ouvre avec la nature et la recherche posées, une seule fois. Rien n'est enregistré ici.
@@ -602,8 +602,8 @@ export async function vueBanque({ integre = null } = {}) {
     const entree = m.montant > 0;
     const cp = m.contrepartie || {};
     const agit = ecrit && !m.masque;
-    const connue = connueDe(m);
-    const qui = m.masque ? tr("Salaire") : [cp.nom || (connue ? nomConnu(connue) : ""), cp.compte ? `${tr("compte")} …${String(cp.compte).slice(-4)}` : "", cp.frais ? tr("frais bancaires") : ""].filter(Boolean).join(" · ") || masquerNumeros(m.description);
+    const doutes = doutesDe(m);
+    const qui = m.masque ? tr("Salaire") : [cp.nom || titulaireDe(m), cp.compte ? `${tr("compte")} …${String(cp.compte).slice(-4)}` : "", cp.frais ? tr("frais bancaires") : ""].filter(Boolean).join(" · ") || masquerNumeros(m.description);
     const parent = m.frais_de ? ecran.d.mouvements.find((x) => x.id === m.frais_de) : null;
     const p = propositions[0];
     const bloque = p ? blocage(p) : null;
@@ -612,7 +612,9 @@ export async function vueBanque({ integre = null } = {}) {
     const choisissable = agit && p && m.statut === "propose" && !bloque;
     const selection = h("span", { class: "banque-ligne-sel", onclick: (e) => e.stopPropagation() },
       choisissable ? h("label", { class: "case banque-coche" }, h("input", { type: "checkbox", "aria-label": tr("Choisir la proposition de {montant} pour la valider en lot", { montant: argent(Math.abs(m.montant)) }), "data-lot": p.lot, checked: ecran.choisis.has(p.lot), onchange: (e) => (cocher(m, p, e.target.checked), racine.querySelector(`.banque-ligne[data-id="${m.id}"] .banque-coche input`)?.focus()) })) : null);
-    const actions = bloque && m.statut !== "rapproche" && m.statut !== "ignore" ? h("span", { class: "banque-ligne-actions banque-epuise-court" }, icone("alerte", 14), blocageCourt(bloque)) : null;
+    const bloquee = bloque && m.statut !== "rapproche" && m.statut !== "ignore" ? h("span", { class: "banque-epuise-court" }, icone("alerte", 14), blocageCourt(bloque)) : null;
+    const actions = bloquee || doutes.length ? h("span", { class: "banque-ligne-actions" }, bloquee,
+      doutes.map((q) => h("span", { class: "banque-ligne-doute" }, icone("etincelle", 14), h("span", null, h("strong", null, tr("L'IA hésite")), " ", lisible(q.question))))) : null;
     return h(
       "div",
       { class: `banque-ligne ${m.statut}${capacite("justificatifs") ? "" : " sans-colonne-justif"}`, role: "listitem", "data-id": m.id, "data-ouvert": ecran.ouvert === m.id ? "" : null, onclick: () => ouvrir(m.id) },
@@ -772,6 +774,7 @@ export async function vueBanque({ integre = null } = {}) {
       // Une saisie gardée après une nouvelle lecture : les propositions au-dessus d'elle (validables ou bloquées) sont remises à jour.
       if (a.lecture !== lecture) {
         a.noeud.querySelector(".banque-panneau-proposes").replaceWith(blocProposes(m));
+        a.noeud.querySelector(".banque-panneau-doute").replaceWith(blocDoute(m));
         a.noeud.querySelector(".banque-fiche-mvt .banque-statut").replaceWith(etiquetteStatut(m));
         a.lecture = lecture;
       }
@@ -794,7 +797,7 @@ export async function vueBanque({ integre = null } = {}) {
       if (!m) return;
       // La feuille protège elle-même sa saisie (confirmation à la fermeture) : elle repart toujours de l'état du mouvement.
       panneaux.delete(id);
-      feuille = h("div", { "data-signature": signature(m) }, contenuPanneau(m));
+      feuille = h("div", { class: "banque-feuille", "data-signature": signature(m) }, contenuPanneau(m));
       // Une explication commencée dans la feuille : « En discuter avec l'Assistant » la demande avant de partir.
       for (const type of ["input", "change"]) feuille.addEventListener(type, (e) => e.isTrusted && e.target.closest(".banque-expliquer, .banque-phrase-form") && (e.currentTarget.dataset.sale = "1"));
       fermerFeuille = modal(titrePanneau(m), feuille, { large: true, ferme: () => ((fermerFeuille = null), (feuille = null), (ecran.ouvert = null)) });
@@ -835,6 +838,18 @@ export async function vueBanque({ integre = null } = {}) {
     const propositions = m.statut === "rapproche" || m.statut === "ignore" ? [] : propositionsDe(m);
     return h("div", { class: "banque-panneau-proposes" }, propositions.length ? sectionPanneau(tr("Proposé"), ...propositions.map((p, k) => blocProposition(m, p, k))) : null);
   }
+  const genreDe = (m) => { const k = connueDe(m); return k ? GENRES_CONNUS[k.genre] || k.genre : GENRES_CONNUS.partenaire; };
+  // Ce que l'IA n'a pas su trancher, tant que le mouvement n'est pas réglé : la question part avec lui (15.12.2026, l'onglet à part gardait
+  // ouvertes des questions sur des mouvements déjà validés).
+  const doutesDe = (m) => (m.masque || (m.statut !== "a_expliquer" && m.statut !== "propose") ? [] : ((ecran.d && ecran.d.questions) || []).filter((q) => q.statut === "ouverte" && q.mouvements.includes(m.id)));
+  const boutonDiscuter = (m, classe) => h("div", { class: classe }, h("button", { type: "button", class: "secondaire", onclick: () => discuter(m) }, icone("assistant", 18), tr("En discuter avec l'Assistant")), h("p", { class: "aide" }, tr("L'Assistant lit ce mouvement, cherche avec vous et prépare le classement. Vous validez ici.")));
+  function blocDoute(m) {
+    const doutes = doutesDe(m);
+    return h("div", { class: "banque-panneau-doute" }, doutes.length ? sectionPanneau(tr("L'IA hésite"),
+      doutes.map((q) => h("p", { class: "banque-doute-texte" }, lisible(q.question))),
+      h("p", { class: "aide" }, tr("Validez, expliquez autrement ou ignorez le mouvement : la question disparaît.")),
+      ecrit && assistantIci() ? boutonDiscuter(m, "banque-doute-discuter") : null) : null);
+  }
   function contenuPanneau(m) {
     const propositions = propositionsDe(m);
     const valides = validesDe(m);
@@ -849,21 +864,30 @@ export async function vueBanque({ integre = null } = {}) {
       h("dl", { class: "banque-fiche-mvt" },
         h("div", null, h("dt", null, tr("Heure")), h("dd", null, m.heure || "—")),
         h("div", null, h("dt", null, tr("Contrepartie")), h("dd", null, m.masque ? tr("Salaire") : [cp.nom, cp.compte ? `${tr("compte")} …${String(cp.compte).slice(-4)}` : ""].filter(Boolean).join(" · ") || "—")),
-        connueDe(m) ? h("div", null, h("dt", null, tr("Compte connu")), h("dd", null, `${nomConnu(connueDe(m))} (${tr(GENRES_CONNUS[connueDe(m).genre] || connueDe(m).genre)})`)) : null,
+        titulaireDe(m) ? h("div", null, h("dt", null, tr("Compte connu")), h("dd", null, `${titulaireDe(m)} (${tr(genreDe(m))})`)) : null,
         h("div", null, h("dt", null, tr("Libellé du relevé")), h("dd", null, m.masque ? tr(DETAIL_SALAIRE) : `${m.code} · ${masquerNumeros(m.description)}`)),
         h("div", null, h("dt", null, tr("État")), h("dd", null, etiquetteStatut(m)))),
       preparee ? expliquer : null,
+      blocDoute(m),
       agit && ouvert && capacite("phrase") ? section(tr("Dites ce que c'est"), blocPhrase(m)) : null,
       blocProposes(m),
       valides.length ? section(tr("Ce qui l'explique"), blocValide(m, valides)) : null,
       m.statut === "ignore" ? section(tr("Ignoré"), h("p", { class: "banque-note" }, m.note || "—", agit ? h("button", { type: "button", class: "lien", onclick: () => agir(() => rpcReleve("banque_rouvrir", { p_mouvement: m.id }), tr("Mouvement rouvert")) }, tr("Rouvrir")) : null)) : null,
       preparee ? null : expliquer,
-      agit && ouvert && assistantIci() ? h("div", { class: "banque-discuter" }, h("button", { type: "button", class: "secondaire", onclick: () => discuter(m) }, icone("assistant", 18), tr("En discuter avec l'Assistant")), h("p", { class: "aide" }, tr("L'Assistant lit ce mouvement, cherche avec vous et prépare le classement. Vous validez ici."))) : null,
+      // Avec un doute, le bouton est déjà sous la question.
+      agit && ouvert && assistantIci() && !doutesDe(m).length ? boutonDiscuter(m, "banque-discuter") : null,
       m.masque || !capacite("justificatifs") ? null : section(tr("Justificatif"), blocJustif(m)),
       valides.length ? section(tr("Historique"), h("ul", { class: "banque-historique" }, valides.map((r) => h("li", null, h("time", null, r.decide_le ? formatDate(r.decide_le.slice(0, 10)) : ""), " ", tr("Validé : {nature} ({origine})", { nature: tr(NOM_CIBLE[r.cible] || r.cible), origine: { regle: tr("règle"), contrepartie: tr("compte connu"), ia: tr("proposition de l'IA"), personne: tr("saisie") }[r.origine] || r.origine }))))) : null);
   }
 
   const connueDe = (m) => (m.masque ? null : contrepartieConnue(m, (ecran.d && ecran.d.contreparties) || []));
+  // Le nom du titulaire : un compte appris, sinon le numéro noté sur la fiche d'un partenaire (celui que les règles reconnaissent déjà).
+  const titulaireDe = (m) => {
+    if (m.masque) return "";
+    const b = etat.brut || {};
+    const ici = entitesOrganisation(b, (compte() || {}).organisation_id);
+    return nomConnu(connueDe(m)) || partenaireDuCompte(m, (b.partenaires_prives || []).filter((p) => ici.has(p.entite_id)), b.partenaires || []);
+  };
   // L'Assistant de l'entreprise du compte, là où il est allumé et permis (les mêmes conditions que depuis WhatsApp).
   const assistantIci = () => {
     const id = entiteIci();
@@ -876,13 +900,18 @@ export async function vueBanque({ integre = null } = {}) {
       panneaux.clear();
     }
     const cp = m.contrepartie || {};
-    const qui = [nomConnu(connueDe(m)) || cp.nom, cp.compte ? `${tr("compte")} …${String(cp.compte).slice(-4)}` : ""].filter(Boolean).join(", ");
-    const texte = tr("Banque, mouvement M-{ref} du {date}, {montant}{qui}. Aide-moi à trouver ce que c'est. Ce que je sais : ", {
+    const qui = [titulaireDe(m) || cp.nom, cp.compte ? `${tr("compte")} …${String(cp.compte).slice(-4)}` : ""].filter(Boolean).join(", ");
+    const doutes = doutesDe(m);
+    const vars = {
       ref: String(m.id).replace(/-/g, "").slice(0, 8),
       date: formatDate(m.date),
       montant: `${m.montant > 0 ? "+" : "−"} ${argent(Math.abs(m.montant))}`,
       qui: qui ? ` (${qui})` : "",
-    });
+      question: doutes.map((q) => lisible(q.question)).join(" "),
+    };
+    const texte = doutes.length
+      ? tr("Banque, mouvement M-{ref} du {date}, {montant}{qui}. L'IA du relevé demande « {question} ». Ce que je sais : ", vars)
+      : tr("Banque, mouvement M-{ref} du {date}, {montant}{qui}. Aide-moi à trouver ce que c'est. Ce que je sais : ", vars);
     try {
       sessionStorage.setItem(CLE_BROUILLON, texte);
     } catch {
@@ -1453,7 +1482,7 @@ export async function vueBanque({ integre = null } = {}) {
       const r = await etat.store.banqueFonction({ action: "rapprocher", compte_id: ecran.compteId, import_id: ecran.d.imp.id });
       if (r.statut !== 200) toast(erreurTexte(r.corps.erreur), true);
       else if (r.corps.statut_ia && !["ok", "demo", "sans_ia"].includes(r.corps.statut_ia)) toast(tr("L'IA n'a pas répondu ({statut}) : les règles du code sont posées, réessayez plus tard.", { statut: r.corps.statut_ia }), true);
-      else retirerAvertissements(), toast(tr("{p} propositions, {q} questions.", { p: r.corps.propositions || 0, q: r.corps.questions || 0 }));
+      else retirerAvertissements(), toast(tr("{p} propositions, {q} questions affichées sous leurs mouvements.", { p: r.corps.propositions || 0, q: r.corps.questions || 0 }));
       await charger({ tout: true });
     } catch (err) {
       toast(err.message, true);
@@ -1462,34 +1491,6 @@ export async function vueBanque({ integre = null } = {}) {
       ecran.occupe = false;
       rendre();
     }
-  }
-
-  // ---- Questions -------------------------------------------------------------------------------------------------------------
-  function ongletQuestions() {
-    const qs = ecran.d.questions.filter((q) => q.statut !== "close");
-    if (!qs.length) return vide(tr("Aucune question"), tr("L'IA n'a rien à demander pour ce mois."));
-    const ouvertes = qs.filter((q) => q.statut === "ouverte").length;
-    return h(
-      "div",
-      { class: "banque-questions" },
-      qs.map((q) => {
-        const mvts = q.mouvements.map((id) => ecran.d.mouvements.find((m) => m.id === id)).filter(Boolean);
-        const autre = h("input", { type: "text", maxlength: 600, "aria-label": tr("Votre réponse"), placeholder: tr("Votre réponse") });
-        const repondre = (texte) => texte.trim() && agir(() => etat.store.banqueRpc("banque_repondre", { p_question: q.id, p_reponse: texte.trim() }), tr("Réponse gardée"));
-        return h(
-          "article",
-          { class: `banque-question ${q.statut}` },
-          h("p", { class: "banque-question-texte" }, lisible(q.question)),
-          h("ul", { class: "banque-question-mvts" }, mvts.map((m) => h("li", null, formatDate(m.date), " ", h("strong", null, `${m.montant > 0 ? "+" : "−"} ${argent(Math.abs(m.montant))}`), " ", h("span", null, (m.contrepartie || {}).nom || ((m.contrepartie || {}).compte ? `${tr("compte")} …${String(m.contrepartie.compte).slice(-4)}` : masquerNumeros(m.description)))))),
-          q.statut === "repondue"
-            ? h("p", { class: "banque-reponse" }, icone("coche", 16), lisible(q.reponse))
-            : ecrit
-              ? h("form", { class: "banque-repondre", onsubmit: (e) => (e.preventDefault(), repondre(autre.value)) }, (q.choix || []).map((c) => h("button", { type: "button", class: "secondaire", onclick: () => repondre(c) }, lisible(c))), autre, h("button", { type: "submit", class: "principal" }, tr("Répondre")))
-              : null
-        );
-      }),
-      ecrit && !ouvertes && qs.length ? h("div", { class: "actions" }, h("button", { type: "button", class: "principal", onclick: rapprocherIa }, icone("etincelle"), tr("Relancer le rapprochement avec ces réponses"))) : null
-    );
   }
 
   // ---- Dépenses --------------------------------------------------------------------------------------------------------------
@@ -1797,17 +1798,15 @@ export async function vueBanque({ integre = null } = {}) {
       corps.append(vide(tr("Pas de relevé pour {mois}", { mois: libelleMois(ecran.periode) }), importe ? tr("Importez l'export Excel ou le PDF du relevé : il sera contrôlé avant d'être enregistré.") : ecrit ? tr(IMPORT_RESERVE) : "", importe ? h("button", { type: "button", class: "principal", onclick: fenetreImport }, tr("Importer le relevé")) : null));
       if (ecran.d.depenses.length) corps.append(h("h2", null, tr("Dépenses du mois")), ongletDepenses());
     } else {
-      const ouvertes = ecran.d.questions.filter((q) => q.statut === "ouverte").length;
       const n = compteParStatut(ecran.d.mouvements);
       const onglets = [
         ["mouvements", tr("Mouvements"), n.propose + n.a_expliquer],
-        ["questions", tr("Questions"), ouvertes],
         ["depenses", tr("Dépenses"), null],
         ["mois", tr("Vue du mois"), null],
       ];
       const barre = h("div", { class: "banque-onglets", role: "tablist", "aria-label": tr("Parties de l'écran") },
         onglets.map(([cle, libelle, nombre]) => h("button", { type: "button", role: "tab", id: `banque-onglet-${cle}`, "aria-selected": String(ecran.onglet === cle), "aria-controls": "banque-panneau", class: "banque-onglet", onclick: () => ((ecran.onglet = cle), changerAdresse(), rendre()) }, libelle, nombre ? h("span", { class: "banque-onglet-nombre" }, nombre) : null)));
-      const panneau_ = h("div", { id: "banque-panneau", role: "tabpanel", "aria-labelledby": `banque-onglet-${ecran.onglet}` }, { mouvements: ongletMouvements, questions: ongletQuestions, depenses: ongletDepenses, mois: ongletMois }[ecran.onglet]?.() || ongletMouvements());
+      const panneau_ = h("div", { id: "banque-panneau", role: "tabpanel", "aria-labelledby": `banque-onglet-${ecran.onglet}` }, { mouvements: ongletMouvements, depenses: ongletDepenses, mois: ongletMois }[ecran.onglet]?.() || ongletMouvements());
       const vuePanneau = ecran.onglet === "mouvements" ? panneau() : null;
       corps.append(equation(), barre, vuePanneau ? h("div", { class: "banque-espace avec-panneau" }, panneau_, vuePanneau) : panneau_);
     }
