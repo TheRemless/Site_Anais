@@ -1,5 +1,6 @@
 // « À vérifier » : les cas qui se règlent mieux au calme que devant un client, chacun avec un lien vers la fiche à corriger.
 // Seuls un net ou une commission manquants se saisissent ici même (un champ, puis Enregistrer : Jérémy, 17.11.2026). Le reste se corrige sur la fiche.
+import { genresService } from "../genres-service-calc.mjs";
 import { etat, peut, entiteActive, modeTaxi, tousDocuments, estAdmin, reglages, enregistrerReglages } from "../etat.mjs";
 import { h, champ, modal, toast } from "../ui.mjs";
 import { aujourdhui } from "../calc.mjs";
@@ -101,7 +102,7 @@ export async function vueAVerifier() {
     }
   }
   const regle = reglageAVerifier(reglages().a_verifier);
-  const controles = aVerifier({ ...etat.db, documents }, { droits: droitsVerification(), aujourdhui: aujourdhui(), tr, taxi: modeTaxi(), reglage: regle, entiteId: etat.entiteId });
+  const controles = aVerifier({ ...etat.db, documents }, { droits: droitsVerification(), aujourdhui: aujourdhui(), tr, taxi: modeTaxi(), reglage: regle, entiteId: etat.entiteId, genres: genresService(reglages()) });
   const coupes = regle.desactives.filter((c) => controlesProposes().includes(c)).length;
   const rafraichir = () => window.dispatchEvent(new HashChangeEvent("hashchange"));
   const total = controles.reduce((s, c) => s + c.elements.length, 0);

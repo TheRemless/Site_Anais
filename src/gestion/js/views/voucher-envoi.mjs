@@ -35,6 +35,7 @@ export const AVERTISSEMENTS = {
   sans_heure: N_("L'heure de pickup n'est pas renseignée."),
   sans_lieu: N_("Le lieu de pickup n'est pas renseigné."),
   lieu_adresse_client: N_("Le lieu de pickup n'est pas renseigné : le voucher affichera l'adresse du client."),
+  heure_sans_lieu: N_("Heure de pickup sans lieu : le voucher n'imprime aucun pickup. Ajoutez le lieu si le pickup est compris."),
   sans_programme: N_("Retour au point de départ sans programme : le client et le chauffeur ne sauront pas ce qui est prévu."),
 };
 

@@ -18,7 +18,9 @@ import { lieuRenseigne } from "./operations-calc.mjs";
 export function lieuExigePourDemande(d) {
   const p = PRODUITS_SITE.find((x) => x.id === (d && d.produit_id)) || null;
   if (p && p.section === "rental") return false;
-  if (p && (p.section === "activities" || p.id === "speedboat-ferry")) return lieuRenseigne(d.heure);
+  // Billet de bateau : le pickup n'est pas forcément compris, son voucher n'exige jamais de lieu (Jérémy, 14.12.2026).
+  if (p && p.id === "speedboat-ferry") return false;
+  if (p && p.section === "activities") return lieuRenseigne(d.heure);
   return true;
 }
 // L'état du dossier créé par une confirmation, d'après ce que l'écran a déjà lu (rien n'est relu : documents et paiements ne se chargent

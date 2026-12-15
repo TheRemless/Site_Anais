@@ -532,16 +532,20 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   };
   const departTrajetR = (r.trajet_id && !sansDepart() && (etat.db.trajets.find((t) => t.id === r.trajet_id) || {}).depart) || "";
   const alerteHeure = h("p", { class: "aide alerte-heure", role: "status" });
+  // Billet de bateau (14.12.2026) : le pickup n'est pas forcément compris. L'alerte d'heure ne vaut alors qu'avec un lieu de pickup saisi.
+  let billet = false;
+  const aidePickup = h("p", { class: "aide aide-pickup-billet", hidden: true }, tr("Facultatif pour un billet de bateau : seulement si le pickup est compris. Vide : aucun pickup sur le voucher."));
   const majAlerteHeure = () => {
-    const manque = !!r.trajet_id && !heure.value;
+    const manque = !!r.trajet_id && !heure.value && !(billet && !lieu.value.trim());
     alerteHeure.hidden = !manque;
     alerteHeure.textContent = manque ? (departTrajetR ? tr("Heure de pickup à vérifier : le voucher n'imprime que le départ du trajet ({heure}).", { heure: departTrajetR }) : tr("Heure de pickup à vérifier : rien ne s'imprime sur le voucher.")) : "";
   };
   heure.addEventListener("input", majAlerteHeure);
   heure.addEventListener("change", majAlerteHeure);
-  majAlerteHeure();
   const avecAlerte = (c, aide) => (c.append(aide), c);
   const lieu = h("input", { id: "r-lieu", value: r.lieu_pickup || "", placeholder: tr("Hôtel, chambre, vol") });
+  lieu.addEventListener("input", majAlerteHeure);
+  majAlerteHeure();
   const adultes = saisie(h("input", { id: "r-ad", value: p.adultes ?? 1 }), "entier");
   const enfants = saisie(h("input", { id: "r-enf", value: p.enfants ?? 0 }), "entier");
   const bebes = saisie(h("input", { id: "r-beb", value: p.bebes ?? 0 }), "entier");
@@ -888,6 +892,9 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
   const dessinerModele = () => {
     const m = modele.value === SANS_VOUCHER ? null : modele.value || modeleAuto;
     legende.textContent = m ? TITRES_VOUCHER[m] : tr("Voucher");
+    billet = m === "billet";
+    aidePickup.hidden = !billet;
+    majAlerteHeure();
     // Les sièges enfant ou bébé ne s'impriment que sur un voucher de transfert (et la Booking confirmation de Secret, qui en est un) : ailleurs,
     // le champ ne reste visible que tant qu'il a une valeur, pour qu'elle ne se garde jamais sans être vue (relecture de la PR 315).
     const siegesHorsModele = m && !champsVoucherDe(m, { trajet: !!r.trajet_id }).includes("sieges") && siegesSaisis() > 0;
@@ -1086,7 +1093,7 @@ export function formulaireReservation(r, apres, { base = r, avantEnregistrer = n
     champ(tr("Prestation"), libelle),
     // La référence s'imprime sur le voucher de Secret (« Operator ref. » dans Remarks, audit n° 61) ; Taxi ne l'imprime pas.
     h("div", { class: "grille-form" }, champ(tr("Partenaire"), partenaire), champTarif, genresProposes(genres).length ? champ(tr("Genre de service"), selGenre) : null, champ(tr("Statut"), statut), champ(tr("Référence du partenaire"), reference, modeExcursions() && !modeTaxi() ? tr("Imprimée sur le voucher, dans Remarks (« Operator ref. »).") : null)),
-    h("div", { class: "grille-form compacte" }, champ(type === "location" ? tr("Date de départ") : tr("Date du service"), date), avecAlerte(champ(type === "location" ? tr("Heure de départ") : tr("Heure de pickup"), heure), alerteHeure), champ(type === "location" ? tr("Lieu de départ ou de livraison") : tr("Lieu de pickup"), lieu)),
+    h("div", { class: "grille-form compacte" }, champ(type === "location" ? tr("Date de départ") : tr("Date du service"), date), avecAlerte(champ(type === "location" ? tr("Heure de départ") : tr("Heure de pickup"), heure), alerteHeure), avecAlerte(champ(type === "location" ? tr("Lieu de départ ou de livraison") : tr("Lieu de pickup"), lieu), aidePickup)),
     zonesPickup.noeud,
     blocRetour,
     // Une location se compte en jours : ni adultes ni enfants à demander (les nombres déjà saisis sont conservés). Les bébés se demandent sur les billets de bateau, et partout dès qu'un bébé est noté.

@@ -30,8 +30,10 @@ test("fiche client : la chambre se lit et s'écrit en fin de première ligne de 
 });
 
 test("billet sans trajet : départ, arrivée, horaires et bateau se demandent ; avec un trajet de la base, non", () => {
-  assert.deepEqual(champsVoucherDe("billet").slice(0, 5), ["de", "vers", "depart", "arrivee", "bateau"]);
-  assert.ok(!champsVoucherDe("billet", { trajet: true }).some((c) => ["de", "vers", "depart", "arrivee", "bateau"].includes(c)));
+  assert.deepEqual(champsVoucherDe("billet").slice(0, 6), ["de", "vers", "embarquement", "depart", "arrivee", "bateau"]);
+  assert.ok(!champsVoucherDe("billet", { trajet: true }).some((c) => ["de", "vers", "bateau"].includes(c)));
+  // Le quai et l'heure de départ du bateau restent modifiables avec un trajet de la base (Jérémy, 14.12.2026).
+  assert.deepEqual(champsVoucherDe("billet", { trajet: true }).slice(0, 3), ["embarquement", "depart", "arrivee"]);
   assert.deepEqual(champsVoucherDe("bateau", { trajet: true }), CHAMPS_VOUCHER.bateau, "le bateau d'une excursion reste demandé");
   assert.ok(champsCreation({ type: "billet", trajet: false }).includes("vers"));
   assert.ok(!champsCreation({ type: "billet", trajet: true }).includes("vers"));

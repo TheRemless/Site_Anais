@@ -149,6 +149,9 @@ export function siegesAVerifier(carte) {
 // (famille « excursion », un aller-retour) : le pickup seul. Ailleurs : rien. Rend { pickup, dropoff }.
 export function lieuxExiges(s = {}, { prestations = [], taxi = false } = {}) {
   const o = s && s.offre;
+  // Billet de bateau (posé par la fonction, 14.12.2026) : le pickup n'est pas forcément compris, rien n'est exigé. Il ne vaut que tant que
+  // l'offre reste un trajet du catalogue.
+  if (s && s.billet === true && o && o.genre === "trajet") return { pickup: false, dropoff: false };
   const p = o && o.genre === "prestation" ? prestations.find((x) => x.id === o.id) || null : null;
   // Espace unifié : l'entreprise du service décide (un tour de Secret dans une carte mixte n'est pas une course).
   const course = s && s.entreprise ? s.entreprise === "taxi" : taxi;

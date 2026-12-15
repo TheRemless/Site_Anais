@@ -912,6 +912,9 @@
    },
    "src/gestion/js/agent-groupes-demo.mjs": {
     "slug écrit": 1
+   },
+   "supabase/functions/whatsapp-envoi/calc.js": {
+    "slug écrit": 1
    }
   },
   "G4": {},

@@ -184,10 +184,12 @@ test("Secret : le modèle de Jérémy mot pour mot ; le pickup de la réservatio
   const sans = rendu(SECRET, { entreprise: "Secret Travel & Tour", type: "excursion", reservation: { heure_pickup: "", lieu_pickup: "" } });
   assert.equal(sans, SECRET_JEREMY.replace("Your pickup will be at 08:30 at Lanta Resort.\n\n", ""));
   assert.equal(pickupDuVoucher({ heure_pickup: "", lieu_pickup: "" }, { type: "excursion" }), null);
-  // Location : jamais de ligne. Billet ou bateau sans pickup inclus (pas de trajet, pas de lieu) : pas de ligne non plus.
+  // Location : jamais de ligne. Billet sans lieu de pickup (14.12.2026) ou bateau sans pickup inclus (pas de trajet, pas de lieu) : pas de ligne.
   assert.doesNotMatch(rendu(SECRET, { entreprise: "Secret Travel & Tour", type: "location", reservation: { heure_pickup: "09:00", lieu_pickup: "Lanta Resort" } }), /pickup/i);
   assert.equal(pickupDuVoucher({ heure_pickup: "10:30" }, { type: "billet", trajet: false }), null);
-  assert.deepEqual(pickupDuVoucher({ heure_pickup: "08:00" }, { type: "billet", trajet: true }), { heure: "08:00", lieu: "" }, "trajet du catalogue avec pickup inclus");
+  assert.equal(pickupDuVoucher({ heure_pickup: "08:00" }, { type: "billet", trajet: true }), null, "billet : une heure sans lieu n'imprime aucun pickup");
+  assert.deepEqual(pickupDuVoucher({ heure_pickup: "07:15", lieu_pickup: "Lanta Resort" }, { type: "billet", trajet: true }), { heure: "07:15", lieu: "Lanta Resort" });
+  assert.deepEqual(pickupDuVoucher({ heure_pickup: "08:00" }, { type: "bateau", trajet: true }), { heure: "08:00", lieu: "" }, "un tour en bateau garde son heure");
   assert.deepEqual(pickupDuVoucher({ lieu_pickup: "Saladan Pier" }, { type: "bateau" }), { heure: "", lieu: "Saladan Pier" });
   // Ce qui est connu seulement : une heure sans lieu, un lieu sans heure.
   assert.match(rendu(SECRET, { entreprise: "Secret Travel & Tour", type: "excursion", reservation: { heure_pickup: "08:30" } }), /\nYour pickup will be at 08:30\.\n/);
@@ -213,7 +215,7 @@ test("message avec le voucher : l'envoi direct, le lien wa.me et les cartes de l
   assert.match(lire("src/gestion/js/views/agent-cartes-voucher.mjs"), /legende: messageClientVoucher\(x\)/, "cartes « Voucher » de l'Assistant");
   const voucher = lire("src/gestion/js/views/voucher.mjs");
   assert.match(voucher, /export function sourcesVoucher\(r, prestationLive\)/);
-  assert.match(voucher, /const pickupInclus = !!\(r\.heure_pickup \|\| r\.lieu_pickup\) && \(!!trajet \|\| !!r\.lieu_pickup\);/, "la même règle que pickupDuVoucher");
+  assert.match(voucher, /const pickupInclus = lieuRenseigne\(r\.lieu_pickup\);/, "la même règle que pickupDuVoucher");
   assert.match(voucher, /return \{ reservation: r, prestation, type: modeleDe\(r, sourcesVoucher\(r, prestation\), taxi\) \};/, "une réservation par voucher");
   assert.match(lire("src/gestion/js/operations-calc.mjs"), /for \(const cle of \["voucher", "confirmation"\]\)/);
 });

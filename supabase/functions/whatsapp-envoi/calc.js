@@ -484,5 +484,17 @@ export const mediaPiece = ({ piece, taille, chemin }) => ({
 // que le voucher imprime alors), hors location. L'écran, lui, bloque aussi un transfert ou un tour en bateau sans heure.
 export const RE_LIEU = /[\p{L}\p{N}]/u;
 export const lieuAbsentAvecHeure = (reservation) => !!reservation && !RE_LIEU.test(String(reservation.lieu_pickup ?? "")) && RE_LIEU.test(String(reservation.heure_pickup ?? ""));
-export const lieuManquant = ({ reservation, adresseFiche = "", famille = "" }) =>
+// Billet de bateau (14.12.2026), comme typeVoucherDeduit à l'écran : le pickup n'est pas forcément compris. Le modèle choisi décide ; sinon un
+// trajet du catalogue pas tout par la route ; sinon, hors location et excursion, un libellé ou un groupe de bateau.
+const EAU = /speed ?boat|ferry|\bboat|catamaran|longtail|long-tail|bateau|ship/i;
+const ROUTE = /mini ?van|\bvan\b|mini ?bus|\bbus\b|taxi|\bcar\b|pick-?up|voiture|songthaew|sawngthaew/i; // code-en-dur[slug écrit]: copie de ROUTE (operations-calc.mjs), un mot de mode de transport
+export const estBilletBateau = ({ reservation, famille = "", groupe = "", mode = "" }) => {
+  const choisi = reservation && reservation.details && reservation.details.modele_voucher;
+  if (choisi) return choisi === "billet";
+  if (reservation && reservation.trajet_id) return !(ROUTE.test(mode) && !EAU.test(mode));
+  if (famille && famille !== "transfert") return false;
+  return /speed ?boat|ferry|catamaran|bateau/i.test(`${groupe} ${(reservation && reservation.libelle) || ""}`);
+};
+export const lieuManquant = ({ reservation, adresseFiche = "", famille = "", groupe = "", mode = "" }) =>
+  !estBilletBateau({ reservation, famille, groupe, mode }) &&
   lieuAbsentAvecHeure(reservation) && !RE_LIEU.test(String(adresseFiche ?? "")) && famille !== "location" && !(reservation.details && reservation.details.modele_voucher === "location");

@@ -6,6 +6,7 @@
 //   - sans l'option (ou fenêtre fermée) : file guidée, un client à la fois, WhatsApp s'ouvre avec le message prêt (image à joindre par le partage).
 // Rien ne part sans la relecture. Aucun message vers le prestataire. Chaque entreprise garde ses éléments (etat.db est celle de l'entreprise ouverte).
 // Un client ne reçoit jamais deux rappels : la trace details.pickup_annonce est partagée avec le bouton WhatsApp de « Demain » (dashboard).
+import { genresService } from "../genres-service-calc.mjs";
 import { coordonnees } from "../variables-agence-calc.mjs";
 import { etat, chargerDossier, recharger, modifier, nomClient, peut, reglages, dossiersAnnules, moduleActif, modeTaxi, modeExcursions, entiteActive, partenaireDe, resumeDossier, zoneDeHotel } from "../etat.mjs";
 import { h, icone, toast, confirmer, modal } from "../ui.mjs";
@@ -13,7 +14,7 @@ import { tr, N_, langueActive, pluriel, dateLongue } from "../i18n.mjs";
 // La date dans une phrase : « Préparer demain, jeudi 3 décembre » (le jour ne prend la majuscule qu'en anglais).
 const dateEnPhrase = (iso) => { const t = dateLongue(iso); return langueActive() === "fr" ? t.charAt(0).toLowerCase() + t.slice(1) : t; };
 import { formatDate, formatMontant, formatSommes } from "../calc.mjs";
-import { ajouterJours, personnesTexte, langueClient, variablesMessage, notePasseport, nomFichierVoucher, numeroVoucher, paiementDuService, controlesVoucher, lienWhatsApp } from "../operations-calc.mjs";
+import { ajouterJours, personnesTexte, langueClient, variablesMessage, notePasseport, nomFichierVoucher, numeroVoucher, paiementDuService, controlesVoucher, billetSansPickup, lienWhatsApp } from "../operations-calc.mjs";
 import { messagesDefautPour } from "../defauts.mjs";
 import { jourLocal, heureLocale, heureMinuteLocale, formatHeure } from "../contexte-org.mjs";
 import { ERREURS_ENVOI, envoiIncertain, nomConversation, motifRefusEnvoi, codeEnvoi, aConfirmerEnvoi } from "../whatsapp-calc.mjs";
@@ -200,7 +201,7 @@ function collecter(jours, demain) {
   const maintenant = heureMinuteLocale();
   const ecartes = dossiersAnnules();
   const prestationDe = (id) => etat.db.prestations.find((p) => p.id === id) || null;
-  const picks = pickupsDuPoint(etat.db.reservations, jours, { ecartes, prestationDe, ajd, minuteMaintenant: Number(maintenant.slice(0, 2)) * 60 + Number(maintenant.slice(3, 5)) });
+  const picks = pickupsDuPoint(etat.db.reservations, jours, { ecartes, prestationDe, ajd, minuteMaintenant: Number(maintenant.slice(0, 2)) * 60 + Number(maintenant.slice(3, 5)) }).filter((r) => !sansPickupCompris(r));
   const apres = ajouterJours(demain, 1);
   const voulus = [...jours, apres];
   const dossiers = [...new Set(etat.db.reservations.filter((r) => voulus.includes(r.date_service)).map((r) => r.dossier_id))];
@@ -240,6 +241,7 @@ function collecter(jours, demain) {
   });
 }
 const controlesDe = (r, c, x) => controlesVoucher(r, c || {}, x.type || "");
+const sansPickupCompris = (r) => billetSansPickup(r, { prestation: etat.db.prestations.find((p) => p.id === r.prestation_id) || null, partenaire: partenaireDe(r.partenaire_id), trajet: etat.db.trajets.find((t) => t.id === r.trajet_id) || null, genres: genresService(reglages()) });
 
 const effacerRenvoi = (x) => {
   const id = x.service.reservation.id;
@@ -849,7 +851,7 @@ function argentDuClient(l, jours) {
 // ---- À compléter, fin de journée, WhatsApp sans réponse ------------------------------------------------------------------------------------
 function blocACompleter(demain, maj) {
   const jours = [demain, ajouterJours(demain, 1), ajouterJours(demain, 2)];
-  const liste = servicesSansHeure(etat.db.reservations, jours, { ecartes: dossiersAnnules(), prestationDe: (id) => etat.db.prestations.find((p) => p.id === id) || null });
+  const liste = servicesSansHeure(etat.db.reservations, jours, { ecartes: dossiersAnnules(), prestationDe: (id) => etat.db.prestations.find((p) => p.id === id) || null }).filter((r) => !sansPickupCompris(r));
   if (!liste.length) return null;
   return h(
     "div",

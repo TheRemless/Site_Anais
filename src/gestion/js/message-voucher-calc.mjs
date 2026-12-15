@@ -26,14 +26,14 @@ const propre = (v) => String(v || "").replace(/\s+/g, " ").trim();
 const montant = (n) => nombreTexte(n, "en");
 
 // Le voucher imprime-t-il un pickup ? Comme views/voucher.mjs (pickupInclus) : une heure ou un lieu saisis sur la réservation ; pour un
-// billet ou un bateau, seulement avec un trajet du catalogue ou un lieu de pickup saisi. Une location n'en a jamais.
+// billet, seulement avec un lieu de pickup (14.12.2026) ; pour un bateau, avec un trajet du catalogue ou un lieu. Une location n'en a jamais.
 export function pickupDuVoucher(reservation, { type = "", trajet = false } = {}) {
   const r = reservation || {};
   if (type === "location") return null;
   const heure = propre(r.heure_pickup);
   const lieu = propre(r.lieu_pickup);
   if (!heure && !lieu) return null;
-  if (TYPES_TRAJET.includes(type) && !trajet && !lieu) return null;
+  if (!lieu && (type === "billet" || (TYPES_TRAJET.includes(type) && !trajet))) return null;
   return { heure, lieu };
 }
 // `partage` : ramassage partagé (ramassagePartage, operations-calc.mjs) : l'heure devient « around » et le client sait que le chauffeur
