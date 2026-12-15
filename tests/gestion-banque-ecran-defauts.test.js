@@ -39,8 +39,6 @@ test("défaut 3 : les dates AAAA-MM-JJ écrites par l'IA s'affichent au format d
   assert.equal(datesLisibles("Montant 1 250 000, réf. 20261115123", f), "Montant 1 250 000, réf. 20261115123");
   assert.equal(datesLisibles(null, f), "");
   for (const champ of ["q.question", "p.raison"]) assert.ok(VUE.includes(`lisible(${champ})`), champ);
-  // Le choix part tel quel (même format que la question renvoyée à l'IA), seul l'affichage change.
-  assert.ok(VUE.includes("onclick: () => repondre(c) }, lisible(c))"));
 });
 
 test("défaut 8a : la devise proposée pour un nouveau compte vient des comptes de l'organisation ou de la devise du pays, jamais de la devise de facturation", async () => {
@@ -63,4 +61,11 @@ test("défaut 8b : la fiche de salaire créée depuis une ligne du relevé prend
   const salaires = fs.readFileSync(require.resolve("../src/gestion/js/views/salaires.mjs"), "utf8");
   assert.match(salaires, /devise: params\.devise \|\| modele\?\.devise \|\| regl\.devise/);
   assert.ok(VUE.includes(".reduce((t, x) => t + Math.abs(Number(x.montant)), 0), devise())) }"), "le lien porte la devise du compte");
+});
+
+test("questions de l'IA (15.12.2026) : plus d'onglet, le doute suit le mouvement et disparaît une fois le mouvement réglé", () => {
+  assert.doesNotMatch(VUE, /ongletQuestions|"questions", tr\(/);
+  assert.match(VUE, /m\.statut !== "a_expliquer" && m\.statut !== "propose"\) \? \[\]/);
+  // Une ancienne adresse « vue=questions » ouvre les mouvements.
+  assert.match(VUE, /onglet: \["depenses", "mois"\]\.includes\(params\.get\("vue"\)\)/);
 });

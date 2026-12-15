@@ -1,6 +1,7 @@
 /* Banque (module « banque », 01.12.2026) : chargée par views/banque.mjs à la première visite. Jetons de app.css seulement (texte, rayons,
    espacements de 4 px, durées). Le signe de l'écran : l'équation du mois, en chiffres tabulaires, au-dessus de la barre d'avancement. */
-.banque {
+/* La feuille du téléphone est hors de .banque : sans ses couleurs, le doute de l'IA y perdait son fond. */
+.banque, .banque-feuille {
   --banque-propose: #8a5a00;
   --banque-propose-fond: #fbf2dd;
   --banque-attente: #5d6b6b;
@@ -130,16 +131,6 @@
 .banque-fiche:has(input:disabled) { cursor: not-allowed; }
 .banque-parts + .aide.erreur { color: var(--danger); }
 
-/* Questions de l'IA. */
-.banque-questions { display: flex; flex-direction: column; gap: var(--espace-4); }
-.banque-question { border: 1px solid var(--bord); border-left: 4px solid #d99a1e; border-radius: var(--rayon-carte); padding: var(--espace-4); background: var(--surface); }
-.banque-question.repondue { border-left-color: var(--teal); }
-.banque-question-texte { margin: 0 0 var(--espace-2); font-weight: 600; max-width: 70ch; }
-.banque-question-mvts { margin: 0 0 var(--espace-3); padding-left: var(--espace-4); color: var(--texte-2); font-size: var(--texte-s); font-variant-numeric: tabular-nums; }
-.banque-repondre { display: flex; flex-wrap: wrap; gap: var(--espace-2); align-items: center; }
-.banque-repondre input { flex: 1 1 14rem; }
-.banque-reponse { display: flex; gap: var(--espace-2); align-items: center; margin: 0; color: var(--teal-700); }
-
 /* Dépenses. */
 .banque-table { width: 100%; border-collapse: collapse; }
 .banque-table th, .banque-table td { text-align: left; padding: var(--espace-3) var(--espace-2); border-bottom: 1px solid var(--bord); }
@@ -204,6 +195,15 @@ button.banque-ligne-ouvrir:focus-visible { outline: none; }
 .banque-justif.attente { color: var(--texte-2); }
 .banque-ligne-actions { grid-area: actions; display: flex; flex-wrap: wrap; align-items: center; gap: var(--espace-3); }
 .banque-ligne-actions .case { min-height: 44px; }
+.banque-ligne-doute { display: flex; flex: 1 1 100%; gap: var(--espace-2); align-items: flex-start; max-width: 75ch; font-size: var(--texte-s); color: var(--texte); overflow-wrap: anywhere; }
+.banque-ligne-doute svg { flex: none; margin-top: 2px; color: var(--banque-propose); }
+.banque-ligne-doute strong { color: var(--banque-propose); }
+.banque-panneau-doute > .banque-panneau-bloc { background: var(--banque-propose-fond); }
+.banque-panneau-doute h3 { color: var(--banque-propose); }
+.banque-doute-texte { margin: 0 0 var(--espace-2); overflow-wrap: anywhere; }
+.banque-doute-discuter { margin-top: var(--espace-3); }
+.banque-doute-discuter button { min-height: 44px; }
+.banque-doute-discuter .aide { margin: var(--espace-2) 0 0; }
 .banque-epuise-court { display: inline-flex; align-items: center; gap: var(--espace-1); font-size: var(--texte-xs); color: var(--danger); }
 
 .banque-panneau { position: sticky; top: calc(var(--haut-barre) + var(--espace-3)); max-height: calc(100vh - var(--haut-barre) - var(--espace-5)); overflow-y: auto; overscroll-behavior: contain; background: var(--surface); border: 1px solid var(--bord); border-radius: var(--rayon-carte); }
